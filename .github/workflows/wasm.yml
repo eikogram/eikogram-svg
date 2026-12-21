@@ -25,5 +25,17 @@ jobs:
         run: wasm-pack build crates/vectory-wasm --target web --out-dir ../../pkg/web
       - name: Build Node package
         run: wasm-pack build crates/vectory-wasm --target nodejs --out-dir ../../pkg/nodejs
-      - name: Convert fixtures through Node bindings
+      - name: Assemble npm package
+        run: node crates/vectory-wasm/npm/assemble.mjs
+      - name: Check package contents
+        working-directory: pkg/npm
+        run: |
+          npm pack --dry-run --json > ../pack.json
+          node ../../crates/vectory-wasm/npm/check-pack.mjs ../pack.json
+      - name: Pack and install the tarball
+        run: |
+          npm pack ./pkg/npm --pack-destination pkg
+          mkdir -p pkg/consumer
+          npm install --prefix pkg/consumer --no-audit --no-fund "$PWD"/pkg/vectory-wasm-*.tgz
+      - name: Convert fixtures through the installed package
         run: node crates/vectory-wasm/tests/node-smoke.mjs
