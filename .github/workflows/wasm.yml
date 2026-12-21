@@ -36,6 +36,6 @@ jobs:
         run: |
           npm pack ./pkg/npm --pack-destination pkg
           mkdir -p pkg/consumer
-          npm install --prefix pkg/consumer --no-audit --no-fund pkg/vectory-wasm-*.tgz
+          npm install --prefix pkg/consumer --no-audit --no-fund "$PWD"/pkg/vectory-wasm-*.tgz
       - name: Convert fixtures through the installed package
         run: node crates/vectory-wasm/tests/node-smoke.mjs

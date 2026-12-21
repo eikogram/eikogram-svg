@@ -1,7 +1,7 @@
 // Run after the package is assembled, packed and installed (see wasm.yml):
 //   node crates/vectory-wasm/npm/assemble.mjs
 //   npm pack ./pkg/npm --pack-destination pkg
-//   npm install --prefix pkg/consumer pkg/vectory-wasm-*.tgz
+//   npm install --prefix pkg/consumer "$PWD"/pkg/vectory-wasm-*.tgz   (absolute: a bare pkg/x.tgz is read as a GitHub repo)
 // The package is imported by name from VECTORY_CONSUMER_DIR (default pkg/consumer).
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
