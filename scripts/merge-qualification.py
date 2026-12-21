@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Build the per-platform qualification record and merge the records.
+
+  merge-qualification.py record --target T --os OS --test-log F --test-status N
+        --receipts F --receipts-status N --node-status N --out qualification-T.json
+  merge-qualification.py merge --out qualification.json qualification-*.json
+
+`record` counts the results from the `cargo test` log, so the numbers in the
+file are the ones the test run printed. `merge` fails when a record is
+malformed or when no record is given.
+"""
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
+
+RESULT = re.compile(
+    r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored;", re.M
+)
+REQUIRED = {
+    "target": str,
+    "os": str,
+    "toolchain": str,
+    "passed": int,
+    "failed": int,
+    "ignored": int,
+    "receipt_sha256": str,
+    "tests_ok": bool,
+    "receipts_ok": bool,
+    "node_smoke_ok": bool,
+    "ok": bool,
+}
+
+
+def count(log):
+    passed = failed = ignored = 0
+    for p, f, i in RESULT.findall(log):
+        passed, failed, ignored = passed + int(p), failed + int(f), ignored + int(i)
+    return passed, failed, ignored
+
+
+def tool(*cmd):
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+        return out.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def write(path, data):
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2, sort_keys=True)
+        fh.write("\n")
+
+
+def record(a):
+    with open(a.test_log, encoding="utf-8", errors="replace") as fh:
+        passed, failed, ignored = count(fh.read())
+    digest = ""
+    if a.receipts_status == 0:
+        with open(a.receipts, "rb") as fh:
+            digest = hashlib.sha256(fh.read()).hexdigest()
+    host = re.search(r"^host: (.+)$", tool("rustc", "-vV"), re.M)
+    data = {
+        "target": a.target,
+        "os": a.os,
+        "toolchain": tool("rustc", "--version"),
+        "rust_host": host.group(1) if host else "unknown",
+        "passed": passed,
+        "failed": failed,
+        "ignored": ignored,
+        "receipt_sha256": digest,
+        "tests_ok": a.test_status == 0 and failed == 0 and passed > 0,
+        "receipts_ok": a.receipts_status == 0 and bool(digest),
+        "node_smoke_ok": a.node_status == 0,
+    }
+    data["ok"] = data["tests_ok"] and data["receipts_ok"] and data["node_smoke_ok"]
+    write(a.out, data)
+
+
+def merge(a):
+    if not a.files:
+        sys.exit("merge-qualification: no qualification-<target>.json files given")
+    targets = []
+    for path in a.files:
+        with open(path, encoding="utf-8") as fh:
+            item = json.load(fh)
+        for key, kind in REQUIRED.items():
+            value = item.get(key)
+            if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
+                sys.exit(f"merge-qualification: {path}: bad or missing '{key}'")
+        targets.append(item)
+    targets.sort(key=lambda t: t["target"])
+    names = [t["target"] for t in targets]
+    if len(set(names)) != len(names):
+        sys.exit("merge-qualification: duplicate target")
+    write(
+        a.out,
+        {
+            "targets": targets,
+            "totals": {
+                "passed": sum(t["passed"] for t in targets),
+                "failed": sum(t["failed"] for t in targets),
+                "targets": len(targets),
+            },
+            "ok": all(t["ok"] for t in targets),
+        },
+    )
+
+
+def main():
+    p = argparse.ArgumentParser()
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("record")
+    for name in ("target", "os", "test-log", "receipts", "out"):
+        r.add_argument("--" + name, required=True)
+    for name in ("test-status", "receipts-status", "node-status"):
+        r.add_argument("--" + name, type=int, required=True)
+    r.set_defaults(fn=record)
+    m = sub.add_parser("merge")
+    m.add_argument("--out", required=True)
+    m.add_argument("files", nargs="*")
+    m.set_defaults(fn=merge)
+    a = p.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()
