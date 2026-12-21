@@ -845,21 +845,39 @@ fn multiply(matrix: &Matrix, vector: [f64; 3]) -> [f64; 3] {
 /// The D50 reference white, from its four-digit chromaticity.
 const D50: [f64; 3] = [0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585];
 
+// The matrix entries are copied digit for digit from the reference, so they
+// can be compared with it; several carry more digits than an f64 keeps.
+
 /// Bradford chromatic adaptation from D50 to D65.
+#[allow(clippy::excessive_precision)]
 const D50_TO_D65: Matrix = [
     [0.955473421488075, -0.02309845494876471, 0.06325924320057072],
-    [-0.0283697093338637, 1.0099953980813041, 0.021041441191917323],
-    [0.012314014864481998, -0.020507649298898964, 1.330365926242124],
+    [
+        -0.0283697093338637,
+        1.0099953980813041,
+        0.021041441191917323,
+    ],
+    [
+        0.012314014864481998,
+        -0.020507649298898964,
+        1.330365926242124,
+    ],
 ];
 
 /// CIE XYZ (D65) to linear-light sRGB.
+#[allow(clippy::excessive_precision)]
 const XYZ_TO_LINEAR_SRGB: Matrix = [
     [3.2409699419045226, -1.537383177570094, -0.4986107602930034],
     [-0.9692436362808796, 1.8759675015077202, 0.04155505740717559],
-    [0.05563007969699366, -0.20397695888897652, 1.0569715142428786],
+    [
+        0.05563007969699366,
+        -0.20397695888897652,
+        1.0569715142428786,
+    ],
 ];
 
 /// Linear-light Display P3 to CIE XYZ (D65).
+#[allow(clippy::excessive_precision)]
 const P3_TO_XYZ: Matrix = [
     [0.4865709486482162, 0.26566769316909306, 0.1982172852343625],
     [0.2289745640697488, 0.6917385218365064, 0.079286914093745],
@@ -867,6 +885,7 @@ const P3_TO_XYZ: Matrix = [
 ];
 
 /// Linear-light A98 RGB to CIE XYZ (D65).
+#[allow(clippy::excessive_precision)]
 const A98_TO_XYZ: Matrix = [
     [0.5766690429101305, 0.1855582379065463, 0.1882286462349947],
     [0.29734497525053605, 0.6273635662554661, 0.07529145849399788],
@@ -874,6 +893,7 @@ const A98_TO_XYZ: Matrix = [
 ];
 
 /// Linear-light ProPhoto RGB to CIE XYZ (D50).
+#[allow(clippy::excessive_precision)]
 const PROPHOTO_TO_XYZ: Matrix = [
     [0.7977666449006423, 0.13518129740053308, 0.0313477341283922],
     [0.2880748288194013, 0.711835234241873, 0.00008993693872564],
@@ -881,6 +901,7 @@ const PROPHOTO_TO_XYZ: Matrix = [
 ];
 
 /// Linear-light Rec. 2020 to CIE XYZ (D65).
+#[allow(clippy::excessive_precision)]
 const REC2020_TO_XYZ: Matrix = [
     [0.6369580483012914, 0.14461690358620832, 0.1688809751641721],
     [0.2627002120112671, 0.6779980715188708, 0.05930171646986196],
@@ -888,6 +909,7 @@ const REC2020_TO_XYZ: Matrix = [
 ];
 
 /// Oklab to non-linear LMS.
+#[allow(clippy::excessive_precision)]
 const OKLAB_TO_LMS: Matrix = [
     [1.0, 0.3963377773761749, 0.2158037573099136],
     [1.0, -0.1055613458156586, -0.0638541728258133],
@@ -895,6 +917,7 @@ const OKLAB_TO_LMS: Matrix = [
 ];
 
 /// Linear LMS to CIE XYZ (D65).
+#[allow(clippy::excessive_precision)]
 const LMS_TO_XYZ: Matrix = [
     [1.2268798758459243, -0.5578149944602171, 0.2813910456659647],
     [-0.0405757452148008, 1.112286803280317, -0.0717110580655164],
@@ -994,7 +1017,10 @@ fn lab_to_xyz_d50(lab: [f64; 3]) -> [f64; 3] {
 
 /// Oklab to CIE XYZ against D65.
 fn oklab_to_xyz_d65(oklab: [f64; 3]) -> [f64; 3] {
-    multiply(&LMS_TO_XYZ, multiply(&OKLAB_TO_LMS, oklab).map(|value| value.powi(3)))
+    multiply(
+        &LMS_TO_XYZ,
+        multiply(&OKLAB_TO_LMS, oklab).map(|value| value.powi(3)),
+    )
 }
 
 /// A lightness, chroma, hue triple to lightness, a, b.

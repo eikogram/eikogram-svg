@@ -191,15 +191,27 @@ fn css_color_4_forms_parse_in_their_space_and_reemit_canonically() {
         ("lab(57% 37% -29%)", ColorSpace::Lab, "lab(57 46.25 -36.25)"),
         ("lch(29% 33% 10)", ColorSpace::Lch, "lch(29 49.5 10)"),
         ("lab(5E1 0 0)", ColorSpace::Lab, "lab(50 0 0)"),
-        ("color(srgb 1E-1 0 0)", ColorSpace::Srgb, "color(srgb 0.1 0 0)"),
+        (
+            "color(srgb 1E-1 0 0)",
+            ColorSpace::Srgb,
+            "color(srgb 0.1 0 0)",
+        ),
         ("hwb(30 20% 10%)", ColorSpace::Hwb, "hwb(30 20% 10%)"),
         (
             "hwb(30 20% 10% / 0.25)",
             ColorSpace::Hwb,
             "hwb(30 20% 10% / 0.25)",
         ),
-        ("lab(52.5 40 -20.25)", ColorSpace::Lab, "lab(52.5 40 -20.25)"),
-        ("LAB(52.5 40 -20.25)", ColorSpace::Lab, "lab(52.5 40 -20.25)"),
+        (
+            "lab(52.5 40 -20.25)",
+            ColorSpace::Lab,
+            "lab(52.5 40 -20.25)",
+        ),
+        (
+            "LAB(52.5 40 -20.25)",
+            ColorSpace::Lab,
+            "lab(52.5 40 -20.25)",
+        ),
         ("lab(50% 100% -50%)", ColorSpace::Lab, "lab(50 125 -62.5)"),
         ("lch(50% 50% 0.5turn)", ColorSpace::Lch, "lch(50 75 180)"),
         (
@@ -213,8 +225,16 @@ fn css_color_4_forms_parse_in_their_space_and_reemit_canonically() {
             "oklab(0.628 0.2249 0.1258)",
         ),
         ("oklab(50% 100% 0%)", ColorSpace::Oklab, "oklab(0.5 0.4 0)"),
-        ("oklch(60% 25% 90deg)", ColorSpace::Oklch, "oklch(0.6 0.1 90)"),
-        ("oklch(0.7 0.15 250)", ColorSpace::Oklch, "oklch(0.7 0.15 250)"),
+        (
+            "oklch(60% 25% 90deg)",
+            ColorSpace::Oklch,
+            "oklch(0.6 0.1 90)",
+        ),
+        (
+            "oklch(0.7 0.15 250)",
+            ColorSpace::Oklch,
+            "oklch(0.7 0.15 250)",
+        ),
         (
             "color(srgb 0.25 0.5 0.75)",
             ColorSpace::Srgb,
@@ -322,10 +342,19 @@ fn non_whole_percentages_of_100_reemit_exactly() {
     let cases = [
         ("hsl(0 59.3065518 50)", "hsl(0 59.3065518% 50%)"),
         ("hsl(0 59.3065518% 50%)", "hsl(0 59.3065518% 50%)"),
-        ("hsl(0 90.85955031% 12.3456789012345%)", "hsl(0 90.85955031% 12.3456789012345%)"),
+        (
+            "hsl(0 90.85955031% 12.3456789012345%)",
+            "hsl(0 90.85955031% 12.3456789012345%)",
+        ),
         ("hsla(0, 90.85955031%, 33.3%)", "hsl(0 90.85955031% 33.3%)"),
-        ("hwb(0 29.0000001% 58.123456789%)", "hwb(0 29.0000001% 58.123456789%)"),
-        ("hwb(0 29.0000001 58.123456789)", "hwb(0 29.0000001% 58.123456789%)"),
+        (
+            "hwb(0 29.0000001% 58.123456789%)",
+            "hwb(0 29.0000001% 58.123456789%)",
+        ),
+        (
+            "hwb(0 29.0000001 58.123456789)",
+            "hwb(0 29.0000001% 58.123456789%)",
+        ),
         ("lab(59.3065518% 0 0)", "lab(59.3065518 0 0)"),
         ("lch(90.85955031% 10 20)", "lch(90.85955031 10 20)"),
     ];
@@ -335,9 +364,9 @@ fn non_whole_percentages_of_100_reemit_exactly() {
         assert_eq!(parse_css_color(canonical), Some(color), "`{canonical}`");
     }
     // A sweep of values with many decimals, written both ways.
-    let mut value = 0.123_456_789_012_3_f64;
+    let mut value: f64 = 0.123456789;
     for _ in 0..2000 {
-        value = (value * 7.389_056_098_930_65 + 0.618_033_988_749_894_8) % 100.0;
+        value = (value * 7.3 + 0.7316) % 100.0;
         for text in [
             format!("hsl(0 {value} {value})"),
             format!("hsl(0 {value}% {value}%)"),
@@ -347,8 +376,15 @@ fn non_whole_percentages_of_100_reemit_exactly() {
         ] {
             let color = parse_css_color(&text).unwrap_or_else(|| panic!("`{text}` should parse"));
             let canonical = color.to_css();
-            assert_eq!(parse_css_color(&canonical), Some(color), "`{text}` -> `{canonical}`");
-            assert!(canonical.contains(&value.to_string()), "`{text}` -> `{canonical}`");
+            assert_eq!(
+                parse_css_color(&canonical),
+                Some(color),
+                "`{text}` -> `{canonical}`"
+            );
+            assert!(
+                canonical.contains(&value.to_string()),
+                "`{text}` -> `{canonical}`"
+            );
         }
     }
 }
@@ -373,9 +409,16 @@ fn values_that_overflow_when_scaled_are_rejected() {
     }
     // The largest values that stay finite still parse, and their text reads
     // back.
-    for text in ["lab(50 1e305% 0)", "oklch(0.5 0.1 1e305turn)", "hsl(1e308 50% 50%)"] {
+    for text in [
+        "lab(50 1e305% 0)",
+        "oklch(0.5 0.1 1e305turn)",
+        "hsl(1e308 50% 50%)",
+    ] {
         let color = parse_css_color(text).unwrap_or_else(|| panic!("`{text}` should parse"));
-        assert!(color.components.iter().all(|value| value.is_finite()), "`{text}`");
+        assert!(
+            color.components.iter().all(|value| value.is_finite()),
+            "`{text}`"
+        );
         assert_eq!(parse_css_color(&color.to_css()), Some(color), "`{text}`");
     }
 }
@@ -500,7 +543,9 @@ fn malformed_css_color_4_input_is_rejected() {
 
 /// The CSS Color 4 conversions from sRGB into each space, built from the
 /// inverse matrices the specification's sample code publishes, so the forward
-/// conversion under test is checked against independent reference data.
+/// conversion under test is checked against independent reference data. The
+/// matrix entries are copied digit for digit from the reference.
+#[allow(clippy::excessive_precision)]
 mod reference {
     use vectory_vim::color::ColorSpace;
 
@@ -541,22 +586,54 @@ mod reference {
         [0.01933081871559182, 0.11919477979462598, 0.9505321522496607],
     ];
     const D65_TO_D50: Matrix = [
-        [1.0479297925449969, 0.022946870601609652, -0.05019226628920524],
-        [0.02962780877005599, 0.9904344267538799, -0.017073799063418826],
-        [-0.009243040646204504, 0.015055191490298152, 0.7518742814281371],
+        [
+            1.0479297925449969,
+            0.022946870601609652,
+            -0.05019226628920524,
+        ],
+        [
+            0.02962780877005599,
+            0.9904344267538799,
+            -0.017073799063418826,
+        ],
+        [
+            -0.009243040646204504,
+            0.015055191490298152,
+            0.7518742814281371,
+        ],
     ];
     const XYZ_TO_P3: Matrix = [
         [2.493496911941425, -0.9313836179191239, -0.40271078445071684],
-        [-0.8294889695615747, 1.7626640603183463, 0.023624685841943577],
-        [0.03584583024378447, -0.07617238926804182, 0.9568845240076872],
+        [
+            -0.8294889695615747,
+            1.7626640603183463,
+            0.023624685841943577,
+        ],
+        [
+            0.03584583024378447,
+            -0.07617238926804182,
+            0.9568845240076872,
+        ],
     ];
     const XYZ_TO_A98: Matrix = [
-        [2.0415879038107465, -0.5650069742788596, -0.34473135077832956],
+        [
+            2.0415879038107465,
+            -0.5650069742788596,
+            -0.34473135077832956,
+        ],
         [-0.9692436362808795, 1.8759675015077202, 0.04155505740717557],
-        [0.013444280632031142, -0.11836239223101838, 1.0151749943912054],
+        [
+            0.013444280632031142,
+            -0.11836239223101838,
+            1.0151749943912054,
+        ],
     ];
     const XYZ_D50_TO_PROPHOTO: Matrix = [
-        [1.3457868816471583, -0.25557208737979464, -0.05110186497554526],
+        [
+            1.3457868816471583,
+            -0.25557208737979464,
+            -0.05110186497554526,
+        ],
         [-0.5446307051249019, 1.5082477428451468, 0.02052744743642139],
         [0.0, 0.0, 1.2119675456389452],
     ];
@@ -629,8 +706,9 @@ mod reference {
             ColorSpace::Oklab => oklab(srgb),
             ColorSpace::Oklch => polar(oklab(srgb)),
             ColorSpace::DisplayP3 => multiply(&XYZ_TO_P3, xyz_d65(srgb)).map(srgb_from_linear),
-            ColorSpace::A98Rgb => multiply(&XYZ_TO_A98, xyz_d65(srgb))
-                .map(|v| signed(v, |m| m.powf(256.0 / 563.0))),
+            ColorSpace::A98Rgb => {
+                multiply(&XYZ_TO_A98, xyz_d65(srgb)).map(|v| signed(v, |m| m.powf(256.0 / 563.0)))
+            }
             ColorSpace::ProphotoRgb => multiply(&XYZ_D50_TO_PROPHOTO, xyz_d50(srgb)).map(|v| {
                 signed(v, |m| {
                     if m >= 1.0 / 512.0 {
@@ -640,8 +718,9 @@ mod reference {
                     }
                 })
             }),
-            ColorSpace::Rec2020 => multiply(&XYZ_TO_REC2020, xyz_d65(srgb))
-                .map(|v| signed(v, |m| m.powf(1.0 / 2.4))),
+            ColorSpace::Rec2020 => {
+                multiply(&XYZ_TO_REC2020, xyz_d65(srgb)).map(|v| signed(v, |m| m.powf(1.0 / 2.4)))
+            }
             ColorSpace::XyzD50 => xyz_d50(srgb),
             ColorSpace::XyzD65 => xyz_d65(srgb),
             ColorSpace::Rgb | ColorSpace::Hsl | ColorSpace::Hwb => {
@@ -693,8 +772,8 @@ fn every_space_converts_to_srgb_within_1e_6_of_the_reference() {
             assert_close(color.to_srgb(), [red, green, blue, 0.5], &context);
             // The canonical text reads back to the same color. Lightness a
             // rounding error above its maximum is clamped, so compare values.
-            let reparsed = parse_css_color(&context)
-                .unwrap_or_else(|| panic!("`{context}` should parse"));
+            let reparsed =
+                parse_css_color(&context).unwrap_or_else(|| panic!("`{context}` should parse"));
             assert_eq!(reparsed.space, space, "{context}");
             assert_close(reparsed.to_srgb(), [red, green, blue, 0.5], &context);
         }
