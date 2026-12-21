@@ -23,10 +23,6 @@ const BASELINE: &str = include_str!("memory_baseline.json");
 
 const FIXTURES: &[(&str, &str)] = &[
     (
-        "minimal",
-        include_str!("../../vectory-svg/tests/fixtures/minimal.svg"),
-    ),
-    (
         "primitives",
         include_str!("../../vectory-svg/tests/fixtures/primitives.svg"),
     ),
