@@ -62,3 +62,17 @@ jobs:
         run: rustup target add wasm32-unknown-unknown
       - name: Build the workspace
         run: cargo build --target wasm32-unknown-unknown --workspace
+
+  package:
+    name: Package dry-run
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      # Packages every publishable crate (vectory-wasm is publish = false) the
+      # way crates.io would receive it. --no-verify skips the rebuild from the
+      # tarball; the manifests, readme and file lists are still checked.
+      - name: Package the workspace
+        run: cargo package --workspace --no-verify
