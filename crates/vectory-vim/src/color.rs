@@ -673,28 +673,36 @@ impl CssColor {
     ///
     /// The conversion follows the CSS Color 4 sample code. Colors outside the
     /// sRGB gamut give components outside `0..=1`; nothing is clamped or gamut
-    /// mapped.
+    /// mapped. The result is always finite: components so large that the
+    /// conversion would overflow are first scaled down together to a
+    /// magnitude of `1e100`, which keeps their direction, so every larger
+    /// color along it converts to the same sRGB.
     pub fn to_srgb(&self) -> [f64; 4] {
         let components = self.components;
         let [first, second, third] = components;
+        let bounded = bound(components);
         let [red, green, blue] = match self.space {
             ColorSpace::Rgb => components.map(|value| value / 255.0),
             ColorSpace::Srgb => components,
             ColorSpace::Hsl => hsl_to_srgb(first, second / 100.0, third / 100.0),
             ColorSpace::Hwb => hwb_to_srgb(first, second / 100.0, third / 100.0),
-            ColorSpace::Lab => xyz_d50_to_srgb(lab_to_xyz_d50(components)),
-            ColorSpace::Lch => xyz_d50_to_srgb(lab_to_xyz_d50(polar_to_cartesian(components))),
-            ColorSpace::Oklab => xyz_d65_to_srgb(oklab_to_xyz_d65(components)),
-            ColorSpace::Oklch => xyz_d65_to_srgb(oklab_to_xyz_d65(polar_to_cartesian(components))),
-            ColorSpace::SrgbLinear => components.map(srgb_encode),
-            ColorSpace::DisplayP3 => linear_to_srgb(&P3_TO_XYZ, components.map(srgb_decode)),
-            ColorSpace::A98Rgb => linear_to_srgb(&A98_TO_XYZ, components.map(a98_decode)),
-            ColorSpace::ProphotoRgb => {
-                xyz_d50_to_srgb(multiply(&PROPHOTO_TO_XYZ, components.map(prophoto_decode)))
+            ColorSpace::Lab => xyz_d50_to_srgb(lab_to_xyz_d50(bound_axes(components))),
+            ColorSpace::Lch => {
+                xyz_d50_to_srgb(lab_to_xyz_d50(bound_axes(polar_to_cartesian(components))))
             }
-            ColorSpace::Rec2020 => linear_to_srgb(&REC2020_TO_XYZ, components.map(rec2020_decode)),
-            ColorSpace::XyzD50 => xyz_d50_to_srgb(components),
-            ColorSpace::XyzD65 => xyz_d65_to_srgb(components),
+            ColorSpace::Oklab => xyz_d65_to_srgb(oklab_to_xyz_d65(bound_axes(components))),
+            ColorSpace::Oklch => {
+                xyz_d65_to_srgb(oklab_to_xyz_d65(bound_axes(polar_to_cartesian(components))))
+            }
+            ColorSpace::SrgbLinear => components.map(srgb_encode),
+            ColorSpace::DisplayP3 => linear_to_srgb(&P3_TO_XYZ, bounded.map(srgb_decode)),
+            ColorSpace::A98Rgb => linear_to_srgb(&A98_TO_XYZ, bounded.map(a98_decode)),
+            ColorSpace::ProphotoRgb => {
+                xyz_d50_to_srgb(multiply(&PROPHOTO_TO_XYZ, bounded.map(prophoto_decode)))
+            }
+            ColorSpace::Rec2020 => linear_to_srgb(&REC2020_TO_XYZ, bounded.map(rec2020_decode)),
+            ColorSpace::XyzD50 => xyz_d50_to_srgb(bounded),
+            ColorSpace::XyzD65 => xyz_d65_to_srgb(bounded),
         };
         [red, green, blue, self.alpha]
     }
@@ -751,15 +759,17 @@ impl fmt::Display for CssColor {
 /// `hsl()` and `hsla()` (both syntaxes), `hwb()`, `lab()`, `lch()`, `oklab()`,
 /// `oklch()`, and `color()` with the predefined spaces parse in the space they
 /// name, and only by the rules here: input they reject is rejected, even when
-/// [`parse_color`] would read it. Every other form [`parse_color`] accepts
-/// (hex, named colors, `transparent`, `rgb()` and `rgba()`) parses to the same
-/// color, in [`ColorSpace::Rgb`].
+/// [`parse_color`] would read it. The one exception is an `hsl()`, `hsla()` or
+/// `hwb()` with a `none` component, which only [`parse_color`] reads: it
+/// parses to [`parse_color`]'s color, in [`ColorSpace::Rgb`]. Every other form
+/// [`parse_color`] accepts (hex, named colors, `transparent`, `rgb()` and
+/// `rgba()`) parses to the same color, in [`ColorSpace::Rgb`] too.
 ///
 /// Lightness is clamped to its range and chroma to zero and above, as CSS
 /// requires at parse time; `hsl()` and `hwb()` percentages are clamped to
-/// `0..=100`. The `none` keyword, `var()`, relative colors and malformed input
-/// return `None`, and so does a percentage or angle whose value overflows once
-/// scaled.
+/// `0..=100`. The `none` keyword in the other functions, `var()`, relative
+/// colors and malformed input return `None`, and so does a percentage or angle
+/// whose value overflows once scaled.
 pub fn parse_css_color(text: &str) -> Option<CssColor> {
     match parse_css_color_4(text) {
         Some(answer) => answer,
@@ -783,7 +793,13 @@ fn parse_css_color_4(text: &str) -> Option<Option<CssColor>> {
     let Some(inner) = rest.strip_suffix(')').map(str::trim) else {
         return Some(None);
     };
+    let has_none = inner
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '/'))
+        .any(|token| token == "none");
     Some(match name {
+        // `parse_color` reads `none` in these as zero; the color it gives,
+        // in sRGB, is the answer.
+        "hsl" | "hsla" | "hwb" if has_none => parse_color(text).map(CssColor::from),
         "hsl" | "hsla" => parse_hue_function(ColorSpace::Hsl, inner),
         "hwb" => parse_hue_function(ColorSpace::Hwb, inner),
         "lab" => parse_lab_function(ColorSpace::Lab, inner, 100.0, 125.0),
@@ -1197,6 +1213,29 @@ fn oklab_to_xyz_d65(oklab: [f64; 3]) -> [f64; 3] {
         &LMS_TO_XYZ,
         multiply(&OKLAB_TO_LMS, oklab).map(|value| value.powi(3)),
     )
+}
+
+/// The largest component magnitude the conversions take: cubed, raised to a
+/// transfer function's power and passed through the matrices, it stays finite.
+const COMPONENT_LIMIT: f64 = 1e100;
+
+/// Scales the values together so the largest magnitude is at most
+/// [`COMPONENT_LIMIT`], keeping their ratios.
+fn bound<const N: usize>(values: [f64; N]) -> [f64; N] {
+    let largest = values.iter().fold(0.0_f64, |largest, value| largest.max(value.abs()));
+    if largest > COMPONENT_LIMIT {
+        values.map(|value| value / largest * COMPONENT_LIMIT)
+    } else {
+        values
+    }
+}
+
+/// Bounds the a and b axes of a lightness, a, b triple together, leaving the
+/// lightness, which parsing has already clamped.
+fn bound_axes(lab: [f64; 3]) -> [f64; 3] {
+    let [lightness, a, b] = lab;
+    let [a, b] = bound([a, b]);
+    [lightness, a, b]
 }
 
 /// A lightness, chroma, hue triple to lightness, a, b.
