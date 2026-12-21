@@ -3,10 +3,12 @@
 //! The accepted forms are the ones SVG documents use: the 148 CSS named colors,
 //! the `transparent` keyword, the `#RGB`, `#RGBA`, `#RRGGBB`, and `#RRGGBBAA`
 //! hex forms, and the `rgb()` and `rgba()` functional notations in both their
-//! comma-separated and space-separated syntaxes.
+//! comma-separated and space-separated syntaxes, and the `hsl()`, `hsla()` and
+//! `hwb()` notations, which are converted to sRGB. Hues take `deg`, `grad`,
+//! `rad` and `turn` units.
 //!
 //! Out-of-gamut components are clamped, as CSS requires, rather than rejected.
-//! Anything else — `hsl()`, `color()`, `lab()`, `var()` — parses to `None` from
+//! Anything else — `color()`, `lab()`, `var()` — parses to `None` from
 //! [`parse_color`], so the caller can report it as a loss.
 //!
 //! # CSS Color 4
@@ -15,9 +17,9 @@
 //! `lab()`, `lch()`, `oklab()`, `oklch()`, and `color()` with every predefined
 //! color space. The result is a [`CssColor`], which keeps the components and
 //! the alpha in the space the source wrote them in, so nothing is lost by
-//! reading it. [`CssColor::to_srgb`] converts with the CSS Color 4 reference
-//! algorithms, and [`CssColor::to_css`] writes the canonical text back in the
-//! source space.
+//! reading it, where [`parse_color`] rounds `hsl()` and `hwb()` to 8-bit sRGB.
+//! [`CssColor::to_srgb`] converts with the CSS Color 4 reference algorithms,
+//! and [`CssColor::to_css`] writes the canonical text back in the source space.
 
 use std::f64::consts::PI;
 use std::fmt;
@@ -282,7 +284,7 @@ pub fn named_color(name: &str) -> Option<Color> {
 /// Parses a CSS color.
 ///
 /// Returns `None` for anything this crate does not understand, including
-/// `hsl()`, `color()`, `var()`, and malformed input.
+/// `color()`, `lab()`, `var()`, and malformed input.
 pub fn parse_color(text: &str) -> Option<Color> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
@@ -301,7 +303,158 @@ pub fn parse_color(text: &str) -> Option<Color> {
     if let Some(body) = lower.strip_prefix("rgba(") {
         return parse_functional(body);
     }
+    if let Some(body) = lower
+        .strip_prefix("hsl(")
+        .or_else(|| lower.strip_prefix("hsla("))
+    {
+        return parse_hsl(body);
+    }
+    if let Some(body) = lower.strip_prefix("hwb(") {
+        return parse_hwb(body);
+    }
     named_color(trimmed)
+}
+
+/// Splits the body of a color function, without its closing parenthesis, into
+/// its three components and its optional alpha.
+///
+/// Both syntaxes are understood: `a, b, c` and `a, b, c, alpha` with commas,
+/// and `a b c` and `a b c / alpha` with spaces. The second element of the
+/// result is `true` when the comma syntax was used.
+fn split_components(body: &str) -> Option<([&str; 3], Option<&str>, bool)> {
+    let inner = body.strip_suffix(')')?.trim();
+    if inner.contains(',') {
+        let parts = inner.split(',').map(str::trim).collect::<Vec<&str>>();
+        return match *parts.as_slice() {
+            [first, second, third] => Some(([first, second, third], None, true)),
+            [first, second, third, alpha] => Some(([first, second, third], Some(alpha), true)),
+            _ => None,
+        };
+    }
+    // A slash may be glued to either neighbour or stand on its own.
+    let mut tokens = inner
+        .split_whitespace()
+        .flat_map(|word| word.split_inclusive('/'))
+        .flat_map(|piece| match piece.strip_suffix('/') {
+            Some(before) => [before, "/"],
+            None => [piece, ""],
+        })
+        .filter(|piece| !piece.is_empty());
+    let first = tokens.next()?;
+    let second = tokens.next()?;
+    let third = tokens.next()?;
+    let alpha = match tokens.next() {
+        None => None,
+        Some("/") => Some(tokens.next()?),
+        Some(_) => return None,
+    };
+    if tokens.next().is_some() {
+        return None;
+    }
+    Some(([first, second, third], alpha, false))
+}
+
+/// Parses the body of an `hsl()` or `hsla()` function.
+fn parse_hsl(body: &str) -> Option<Color> {
+    let ([hue, saturation, lightness], alpha, legacy) = split_components(body)?;
+    let hue = parse_hue(hue)?;
+    // The comma syntax only takes percentages; the space syntax also takes
+    // plain numbers, read as percentages.
+    let saturation = parse_percentage(saturation, !legacy)?.clamp(0.0, 1.0);
+    let lightness = parse_percentage(lightness, !legacy)?.clamp(0.0, 1.0);
+    let alpha = match alpha {
+        Some(alpha) => parse_alpha(alpha)?,
+        None => 255,
+    };
+    let chroma = saturation * lightness.min(1.0 - lightness);
+    let channel = |offset: f64| {
+        let k = (offset + hue / 30.0) % 12.0;
+        lightness - chroma * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)
+    };
+    Some(Color::rgba(
+        unit_to_byte(channel(0.0)),
+        unit_to_byte(channel(8.0)),
+        unit_to_byte(channel(4.0)),
+        alpha,
+    ))
+}
+
+/// Parses the body of an `hwb()` function, which has no comma syntax.
+fn parse_hwb(body: &str) -> Option<Color> {
+    let ([hue, whiteness, blackness], alpha, legacy) = split_components(body)?;
+    if legacy {
+        return None;
+    }
+    let hue = parse_hue(hue)?;
+    let whiteness = parse_percentage(whiteness, true)?.clamp(0.0, 1.0);
+    let blackness = parse_percentage(blackness, true)?.clamp(0.0, 1.0);
+    let alpha = match alpha {
+        Some(alpha) => parse_alpha(alpha)?,
+        None => 255,
+    };
+    let total = whiteness + blackness;
+    if total >= 1.0 {
+        // The color is a gray, and the two amounts are normalized to sum to 1.
+        let gray = unit_to_byte(whiteness / total);
+        return Some(Color::rgba(gray, gray, gray, alpha));
+    }
+    let scale = 1.0 - whiteness - blackness;
+    let channel = |offset: f64| {
+        let k = (offset + hue / 30.0) % 12.0;
+        let pure = 0.5 - 0.5 * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0);
+        pure * scale + whiteness
+    };
+    Some(Color::rgba(
+        unit_to_byte(channel(0.0)),
+        unit_to_byte(channel(8.0)),
+        unit_to_byte(channel(4.0)),
+        alpha,
+    ))
+}
+
+/// Parses a hue into degrees in `0..360`.
+///
+/// A bare number is degrees; `deg`, `grad`, `rad` and `turn` are accepted, and
+/// so is the `none` keyword, which is zero.
+fn parse_hue(text: &str) -> Option<f64> {
+    if text == "none" {
+        return Some(0.0);
+    }
+    let (number, per_turn) = if let Some(number) = text.strip_suffix("deg") {
+        (number, 360.0)
+    } else if let Some(number) = text.strip_suffix("grad") {
+        (number, 400.0)
+    } else if let Some(number) = text.strip_suffix("rad") {
+        (number, std::f64::consts::TAU)
+    } else if let Some(number) = text.strip_suffix("turn") {
+        (number, 1.0)
+    } else {
+        (text, 360.0)
+    };
+    let value = number.trim().parse::<f64>().ok()?;
+    if !value.is_finite() {
+        return None;
+    }
+    let degrees = (value / per_turn * 360.0).rem_euclid(360.0);
+    Some(if degrees.is_finite() { degrees } else { 0.0 })
+}
+
+/// Parses a percentage into `0.0..=1.0` scale (unclamped), or, when
+/// `allow_number` is set, a plain number read as a percentage. `none` is zero
+/// when numbers are allowed.
+fn parse_percentage(text: &str, allow_number: bool) -> Option<f64> {
+    let value = match text.strip_suffix('%') {
+        Some(percent) => percent.trim().parse::<f64>().ok()?,
+        None if allow_number && text == "none" => 0.0,
+        None if allow_number => text.parse::<f64>().ok()?,
+        None => return None,
+    };
+    value.is_finite().then_some(value / 100.0)
+}
+
+/// Converts a `0.0..=1.0` component into a byte, clamping out-of-range input.
+fn unit_to_byte(value: f64) -> u8 {
+    scale_to_byte(value * 255.0)
 }
 
 /// Parses the body of a `#` hex color.
@@ -595,20 +748,22 @@ impl fmt::Display for CssColor {
 
 /// Parses a CSS color, including the CSS Color 4 forms.
 ///
-/// Every form [`parse_color`] accepts parses to the same color, in
-/// [`ColorSpace::Rgb`]. On top of those, `hsl()` and `hsla()` (both syntaxes),
-/// `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, and `color()` with the
-/// predefined spaces parse in the space they name.
+/// `hsl()` and `hsla()` (both syntaxes), `hwb()`, `lab()`, `lch()`, `oklab()`,
+/// `oklch()`, and `color()` with the predefined spaces parse in the space they
+/// name. Every other form [`parse_color`] accepts parses to the same color, in
+/// [`ColorSpace::Rgb`]; so does an `hsl()` or `hwb()` that only [`parse_color`]
+/// reads, such as one with a `none` component.
 ///
 /// Lightness is clamped to its range and chroma to zero and above, as CSS
 /// requires at parse time; `hsl()` and `hwb()` percentages are clamped to
-/// `0..=100`. The `none` keyword, `var()`, relative colors and malformed input
-/// return `None`, and so does a percentage or angle whose value overflows once
-/// scaled.
+/// `0..=100`. `var()`, relative colors and malformed input return `None`, and
+/// so does a percentage or angle whose value overflows once scaled.
 pub fn parse_css_color(text: &str) -> Option<CssColor> {
-    if let Some(color) = parse_color(text) {
-        return Some(CssColor::from(color));
-    }
+    parse_css_color_4(text).or_else(|| parse_color(text).map(CssColor::from))
+}
+
+/// Parses the CSS Color 4 functions that keep their source space.
+fn parse_css_color_4(text: &str) -> Option<CssColor> {
     let lower = text.trim().to_ascii_lowercase();
     let (name, rest) = lower.split_once('(')?;
     let inner = rest.strip_suffix(')')?.trim();
@@ -687,10 +842,15 @@ fn parse_hue_function(space: ColorSpace, inner: &str) -> Option<CssColor> {
     let &[hue, second, third] = arguments.components.as_slice() else {
         return None;
     };
+    // The comma syntax only takes percentages, as `parse_color` requires.
+    let legacy = inner.contains(',');
+    if legacy && !(second.ends_with('%') && third.ends_with('%')) {
+        return None;
+    }
     let percentage = |text: &str| Some(parse_scaled(text, 100.0)?.clamp(0.0, 100.0));
     Some(CssColor::new(
         space,
-        [parse_hue(hue)?, percentage(second)?, percentage(third)?],
+        [parse_angle(hue)?, percentage(second)?, percentage(third)?],
         arguments.alpha.unwrap_or(1.0),
     ))
 }
@@ -735,7 +895,7 @@ fn parse_lch_function(
         [
             parse_scaled(lightness, lightness_max)?.clamp(0.0, lightness_max),
             parse_scaled(chroma, chroma_reference)?.max(0.0),
-            parse_hue(hue)?,
+            parse_angle(hue)?,
         ],
         arguments.alpha.unwrap_or(1.0),
     ))
@@ -799,8 +959,9 @@ fn parse_unit_alpha(text: &str) -> Option<f64> {
     Some(parse_scaled(text, 1.0)?.clamp(0.0, 1.0))
 }
 
-/// Parses a hue, a number of degrees or an angle, into degrees.
-fn parse_hue(text: &str) -> Option<f64> {
+/// Parses a hue, a number of degrees or an angle, into degrees as written,
+/// without wrapping it into `0..360` as `parse_hue` does.
+fn parse_angle(text: &str) -> Option<f64> {
     const UNITS: [(&str, f64); 4] = [
         ("deg", 1.0),
         ("grad", 0.9),

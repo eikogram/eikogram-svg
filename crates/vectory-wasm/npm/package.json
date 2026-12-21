@@ -1,0 +1,50 @@
+{
+  "name": "vectory-wasm",
+  "version": "0.0.0",
+  "description": "Browser and Node bindings for SVG conversion and capabilities",
+  "license": "BSD-3-Clause",
+  "author": "Ribose Inc. <open.source@ribose.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eikogram/vectory-rs.git"
+  },
+  "homepage": "https://github.com/eikogram/vectory-rs",
+  "keywords": ["svg", "vector", "wasm", "vim"],
+  "type": "commonjs",
+  "main": "node/vectory_wasm.js",
+  "module": "web/vectory_wasm.js",
+  "browser": "web/vectory_wasm.js",
+  "types": "web/vectory_wasm.d.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "node": {
+        "types": "./node/vectory_wasm.d.ts",
+        "default": "./node/vectory_wasm.js"
+      },
+      "browser": {
+        "types": "./web/vectory_wasm.d.ts",
+        "default": "./web/vectory_wasm.js"
+      },
+      "import": {
+        "types": "./web/vectory_wasm.d.ts",
+        "default": "./web/vectory_wasm.js"
+      },
+      "default": {
+        "types": "./web/vectory_wasm.d.ts",
+        "default": "./web/vectory_wasm.js"
+      }
+    },
+    "./web": {
+      "types": "./web/vectory_wasm.d.ts",
+      "default": "./web/vectory_wasm.js"
+    },
+    "./web/vectory_wasm_bg.wasm": "./web/vectory_wasm_bg.wasm",
+    "./node": {
+      "types": "./node/vectory_wasm.d.ts",
+      "default": "./node/vectory_wasm.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["web", "node", "README.md", "LICENSE.txt"]
+}
