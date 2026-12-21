@@ -141,6 +141,66 @@ and no library code path panics: `unwrap`, `expect`, `panic`, and `unreachable`
 are denied at the crate root. Every public item is documented, and `missing_docs`
 is denied.
 
+## Benchmarks and the performance gate
+
+`crates/vectory/benches/pipeline.rs` times four stages, each as one pass over
+every fixture in `crates/vectory-svg/tests/fixtures`: `parse`, `serialize`,
+`from_svg`, and `to_svg`. Each stage sample is taken between two samples of a
+fixed calibration workload. The figure recorded is the median of stage time
+divided by calibration time, so that a slower or busier machine does not look
+like a regression. Absolute nanoseconds are printed for information only.
+
+```sh
+cargo bench -p vectory --bench pipeline                     # compare with benches/baseline.json
+cargo bench -p vectory --bench pipeline -- --out FILE       # also write this run's figures
+```
+
+A comparison fails when any stage is slower than the baseline by more than the
+baseline's `threshold` (`0.25`, so 25%). It is enforced only when the baseline's
+`runner` matches the run's `PERF_RUNNER`. Ratios still shift between processor
+families, so a baseline from another kind of machine is reported but does not
+fail the run.
+
+The `perf` workflow runs on `ubuntu-latest` for every push to `main` and every
+pull request, and makes two comparisons:
+
+1. **Against the base commit.** The base is the pull request's base, or the
+   previous commit on `main`. The job measures it on the same host, with this
+   branch's bench program and fixture corpus (`--corpus`), and then holds the
+   head to that measurement. Both runs carry the job's runner name, so this
+   comparison is always enforced. Because both sides share one host, the mix
+   of processors behind `ubuntu-latest` cannot skew the result.
+2. **Against the reference commit.** `benches/baseline.json` names a commit on
+   `main` in its `reference` field. The job measures that commit the same way
+   and holds the head to it. This catches drift across several changes that
+   each stay under the threshold, and it is enforced on the CI runner whatever
+   machine wrote the file's figures. If a baseline has no `reference`, the job
+   compares with the file's own figures instead, which are enforced only when
+   the file's `runner` is `ubuntu-latest`.
+
+The figures in `benches/baseline.json` are the reference commit measured on the
+machine named in `runner`. Local runs compare with them directly.
+
+**Refreshing the baseline.** Refresh it after an intended performance change.
+The refresh moves the reference to a commit on `main` that already has the
+change. On a checkout of that commit, run:
+
+```sh
+cargo bench -p vectory --bench pipeline -- --save-baseline --reference "$(git rev-parse HEAD)"
+```
+
+Commit the rewritten `benches/baseline.json`. It records your machine as
+`runner`, and CI measures the new reference on its own runner. Use a full commit
+hash, and keep the reference on `main` so that squash merges do not remove it.
+If a later change to the library API stops the bench from compiling against the
+reference, move the reference forward. To change the threshold, edit
+`threshold` in the same commit.
+
+`--save-baseline` keeps the threshold and reference from the existing file
+unless `--reference` gives a new one, and `--out FILE`
+writes the same figures to a second file in either mode. Relative paths given to
+`--baseline`, `--out`, and `--corpus` are resolved from the repository root.
+
 ## Fuzzing
 
 The `fuzz/` directory is a separate crate, excluded from the workspace, with

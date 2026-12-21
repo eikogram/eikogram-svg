@@ -112,6 +112,84 @@ fn functional_notations_parse() {
 }
 
 #[test]
+fn hsl_parses_in_both_syntaxes() {
+    assert_eq!(parse_color("hsl(0, 100%, 50%)"), Some(rgb(255, 0, 0)));
+    assert_eq!(parse_color("hsl(120, 100%, 50%)"), Some(rgb(0, 255, 0)));
+    assert_eq!(parse_color("hsl(240 100% 50%)"), Some(rgb(0, 0, 255)));
+    assert_eq!(parse_color("HSL(60 100% 25%)"), Some(rgb(128, 128, 0)));
+    assert_eq!(parse_color("hsl(210, 50%, 50%)"), Some(rgb(64, 128, 191)));
+    assert_eq!(parse_color("hsl(0 0% 100%)"), Some(rgb(255, 255, 255)));
+    assert_eq!(parse_color("hsl(0 0% 0%)"), Some(rgb(0, 0, 0)));
+    assert_eq!(parse_color("hsl(200 0% 50%)"), Some(rgb(128, 128, 128)));
+    // The modern syntax reads plain numbers as percentages.
+    assert_eq!(parse_color("hsl(120 100 50)"), Some(rgb(0, 255, 0)));
+    // Alpha, in both syntaxes and both forms.
+    assert_eq!(
+        parse_color("hsla(120, 100%, 50%, 0.5)"),
+        Some(Color::rgba(0, 255, 0, 128))
+    );
+    assert_eq!(
+        parse_color("hsl(120 100% 50% / 50%)"),
+        Some(Color::rgba(0, 255, 0, 128))
+    );
+    assert_eq!(
+        parse_color("hsl(120 100% 50%/0)"),
+        Some(Color::rgba(0, 255, 0, 0))
+    );
+}
+
+#[test]
+fn hue_units_and_wrapping() {
+    let green = Some(rgb(0, 255, 0));
+    assert_eq!(parse_color("hsl(120deg 100% 50%)"), green);
+    assert_eq!(parse_color("hsl(133.3333grad 100% 50%)"), green);
+    assert_eq!(parse_color("hsl(0.3333333turn 100% 50%)"), green);
+    assert_eq!(parse_color("hsl(2.0943951rad 100% 50%)"), green);
+    assert_eq!(parse_color("hsl(480 100% 50%)"), green);
+    assert_eq!(parse_color("hsl(-240 100% 50%)"), green);
+    assert_eq!(parse_color("hsl(360 100% 50%)"), Some(rgb(255, 0, 0)));
+    assert_eq!(parse_color("hsl(none 100% 50%)"), Some(rgb(255, 0, 0)));
+}
+
+#[test]
+fn hsl_components_are_clamped() {
+    assert_eq!(parse_color("hsl(0, 150%, 50%)"), Some(rgb(255, 0, 0)));
+    assert_eq!(parse_color("hsl(0, -20%, 50%)"), Some(rgb(128, 128, 128)));
+    assert_eq!(parse_color("hsl(0, 100%, 150%)"), Some(rgb(255, 255, 255)));
+    assert_eq!(parse_color("hsl(0, 100%, -10%)"), Some(rgb(0, 0, 0)));
+    assert_eq!(parse_color("hsla(0, 100%, 50%, 2)"), Some(rgb(255, 0, 0)));
+}
+
+#[test]
+fn hwb_parses_and_converts() {
+    assert_eq!(parse_color("hwb(0 0% 0%)"), Some(rgb(255, 0, 0)));
+    assert_eq!(parse_color("hwb(120 0% 0%)"), Some(rgb(0, 255, 0)));
+    assert_eq!(parse_color("hwb(240deg 0% 0%)"), Some(rgb(0, 0, 255)));
+    assert_eq!(parse_color("HWB(120 20% 20%)"), Some(rgb(51, 204, 51)));
+    assert_eq!(parse_color("hwb(0 100% 0%)"), Some(rgb(255, 255, 255)));
+    assert_eq!(parse_color("hwb(0 0% 100%)"), Some(rgb(0, 0, 0)));
+    assert_eq!(
+        parse_color("hwb(180 0% 0% / .5)"),
+        Some(Color::rgba(0, 255, 255, 128))
+    );
+    assert_eq!(
+        parse_color("hwb(0 0% 0%/50%)"),
+        Some(Color::rgba(255, 0, 0, 128))
+    );
+}
+
+#[test]
+fn hwb_grays_are_normalized() {
+    // When whiteness and blackness sum to 100% or more, the result is a gray.
+    assert_eq!(parse_color("hwb(0 50% 50%)"), Some(rgb(128, 128, 128)));
+    assert_eq!(parse_color("hwb(0 100% 100%)"), Some(rgb(128, 128, 128)));
+    assert_eq!(parse_color("hwb(90 75% 75%)"), Some(rgb(128, 128, 128)));
+    assert_eq!(parse_color("hwb(0 80% 20%)"), Some(rgb(204, 204, 204)));
+    // Out-of-range amounts are clamped first, then normalized: 100 / 150.
+    assert_eq!(parse_color("hwb(0 150% 50%)"), Some(rgb(170, 170, 170)));
+}
+
+#[test]
 fn out_of_gamut_components_are_clamped() {
     assert_eq!(parse_color("rgb(300, -20, 0)"), Some(rgb(255, 0, 0)));
     assert_eq!(parse_color("rgb(120%, 0%, 0%)"), Some(rgb(255, 0, 0)));
@@ -155,7 +233,15 @@ fn unsupported_color_functions_are_rejected() {
         "rgb(0 0)",
         "rgb()",
         "rgba(0,0,0,)",
-        "hsl(0, 100%, 50%)",
+        "hsl(0, 100%)",
+        "hsl(0, 100, 50)",
+        "hsl(0 100% 50% 1)",
+        "hsl(0deg 100% 50% / )",
+        "hsl(abc 100% 50%)",
+        "hsl(0, 100%, 50%",
+        "hwb(0, 0%, 0%)",
+        "hwb(0 0%)",
+        "hwba(0 0% 0%)",
         "color(display-p3 1 0 0)",
         "var(--brand)",
         "not-a-color",
