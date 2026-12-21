@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const [report] = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const files = report.files.map(file => file.path);
-const wanted = ['package.json'];
+const wanted = ['package.json', 'web/package.json'];
 for (const dir of ['web', 'node']) {
   wanted.push(`${dir}/vectory_wasm.js`, `${dir}/vectory_wasm.d.ts`, `${dir}/vectory_wasm_bg.wasm`);
 }

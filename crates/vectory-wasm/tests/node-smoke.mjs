@@ -4,7 +4,7 @@
 //   npm install --prefix pkg/consumer pkg/vectory-wasm-*.tgz
 // The package is imported by name from VECTORY_CONSUMER_DIR (default pkg/consumer).
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,8 +12,24 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const consumer = process.env.VECTORY_CONSUMER_DIR ?? fileURLToPath(new URL('../../../pkg/consumer', import.meta.url));
 const entry = createRequire(join(consumer, 'noop.js')).resolve('vectory-wasm');
 assert.ok(entry.includes(join('node_modules', 'vectory-wasm', 'node')), `node entry not selected: ${entry}`);
-const { parse, svg_to_vim, capabilities } = await import(pathToFileURL(entry).href);
+const installed = join(consumer, 'node_modules', 'vectory-wasm');
+
+// Import by bare specifier, as a user would. The probe files live in the consumer
+// directory so Node resolves 'vectory-wasm' through the package exports map.
+const probe = (name, source) => {
+  const file = join(consumer, name);
+  writeFileSync(file, source);
+  return import(pathToFileURL(file).href);
+};
+const { parse, svg_to_vim, capabilities } = await probe('probe-node.mjs', "export * from 'vectory-wasm';\n");
 for (const fn of [parse, svg_to_vim, capabilities]) assert.equal(typeof fn, 'function');
+
+// The web entry is ESM under a commonjs root package, so web/ must declare itself a module.
+assert.deepEqual(JSON.parse(readFileSync(join(installed, 'web', 'package.json'), 'utf8')), { type: 'module' });
+const web = await probe('probe-web.mjs', "export * from 'vectory-wasm/web'; export { default } from 'vectory-wasm/web';\n");
+assert.equal(typeof web.default, 'function', 'web entry exports the init function');
+assert.equal(typeof web.initSync, 'function');
+assert.equal(typeof web.parse, 'function');
 const fixture = name => readFileSync(new URL(`../../vectory-svg/tests/fixtures/${name}.svg`, import.meta.url), 'utf8');
 
 const document = parse(fixture('primitives'));

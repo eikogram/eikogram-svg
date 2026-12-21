@@ -32,6 +32,9 @@ for (const [source, target] of [['web', 'web'], ['nodejs', 'node']]) {
   });
 }
 
+// wasm-pack's web output is ESM; the root package is commonjs, so web/ must say so itself.
+writeFileSync(join(outDir, 'web', 'package.json'), `${JSON.stringify({ type: 'module' }, null, 2)}\n`);
+
 const manifest = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8'));
 manifest.version = version;
 writeFileSync(join(outDir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
