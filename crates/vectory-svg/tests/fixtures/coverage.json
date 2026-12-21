@@ -279,13 +279,13 @@
             "circle": 1,
             "g": 1,
             "rect": 1,
-            "svg": 1
+            "svg": 1,
+            "text": 1
           },
           "unknown": {
             "animate": 1,
             "div": 1,
-            "foreignObject": 1,
-            "text": 1
+            "foreignObject": 1
           }
         }
       },
