@@ -6,6 +6,8 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+# benches/gate.rs is a module of the pipeline bench, not a bench of its own.
+autobenches = false
 
 [dependencies]
 vectory-svg = { path = "../vectory-svg", version = "0.1.0" }

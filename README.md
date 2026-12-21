@@ -155,12 +155,25 @@ cargo bench -p vectory --bench pipeline                     # compare with bench
 cargo bench -p vectory --bench pipeline -- --out FILE       # also write this run's figures
 ```
 
-The `perf` workflow runs the comparison on `ubuntu-latest` for every push to
-`main` and every pull request. It fails when any stage is slower than the
-baseline by more than the baseline's `threshold` (`0.25`, so 25%). The gate is
-enforced only when the baseline's `runner` matches the job's `PERF_RUNNER`.
-Ratios still shift between processor families, so a baseline from another
-machine is reported but does not fail the job.
+A comparison fails when any stage is slower than the baseline by more than the
+baseline's `threshold` (`0.25`, so 25%). It is enforced only when the baseline's
+`runner` matches the run's `PERF_RUNNER`. Ratios still shift between processor
+families, so a baseline from another kind of machine is reported but does not
+fail the run.
+
+The `perf` workflow runs on `ubuntu-latest` for every push to `main` and every
+pull request, and makes two comparisons:
+
+1. **Against the base commit.** The base is the pull request's base, or the
+   previous commit on `main`. The job measures it on the same host, with this
+   branch's bench program and fixture corpus (`--corpus`), and then holds the
+   head to that measurement. Both runs carry the job's runner name, so this
+   comparison is always enforced. Because both sides share one host, the mix
+   of processors behind `ubuntu-latest` cannot skew the result.
+2. **Against `benches/baseline.json`.** This catches slow drift that no single
+   change crosses the threshold with. It is enforced once the file's `runner`
+   is `ubuntu-latest`. The file in the repository was measured on a developer
+   machine until the first refresh from CI.
 
 **Refreshing the baseline.** Refresh it after an intended performance change,
 or when the CI runner image changes. The baseline must come from the runner type
@@ -179,8 +192,9 @@ directly:
 PERF_RUNNER=ubuntu-latest cargo bench -p vectory --bench pipeline -- --save-baseline
 ```
 
-`--save-baseline` keeps the threshold from the existing file. Relative paths
-given to `--baseline` and `--out` are resolved from the repository root.
+`--save-baseline` keeps the threshold from the existing file, and `--out FILE`
+writes the same figures to a second file in either mode. Relative paths given to
+`--baseline`, `--out`, and `--corpus` are resolved from the repository root.
 
 ## Fuzzing
 

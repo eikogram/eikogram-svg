@@ -23,7 +23,12 @@
 //! ```
 //!
 //! The comparison fails, with exit status 1, when any stage is slower than the
-//! baseline by more than the baseline's `threshold` (a fraction: `0.25` is 25%).
+//! baseline by more than the baseline's `threshold` (a fraction: `0.25` is 25%)
+//! and the baseline was measured on the same runner type (`PERF_RUNNER`). The
+//! decision itself lives in `gate.rs`. `--corpus DIR` measures another fixture
+//! directory; CI uses it to time the base commit over the head's corpus.
+
+mod gate;
 
 use std::fmt::Write as _;
 use std::hint::black_box;
@@ -31,6 +36,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use gate::{Baseline, Measurement, Verdict, DEFAULT_THRESHOLD, STAGES};
 use vectory::svg::serialize::serialize;
 use vectory::svg::SvgDocument;
 use vectory::vim::{from_svg, to_svg, Drawing};
@@ -45,12 +51,6 @@ const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 /// The committed baseline, relative to the workspace root.
 const BASELINE: &str = "benches/baseline.json";
 
-/// The stages, in the order they are measured and reported.
-const STAGES: [&str; 4] = ["parse", "serialize", "from_svg", "to_svg"];
-
-/// The regression threshold written into a fresh baseline.
-const DEFAULT_THRESHOLD: f64 = 0.25;
-
 /// Rounds of interleaved samples; the median ratio over them is the result.
 const ROUNDS: usize = 31;
 
@@ -62,18 +62,13 @@ struct Options {
     save: bool,
     out: Option<PathBuf>,
     runner: String,
+    corpus: PathBuf,
 }
 
 struct Corpus {
     texts: Vec<String>,
     documents: Vec<SvgDocument>,
     drawings: Vec<Drawing>,
-}
-
-struct Measurement {
-    stage: &'static str,
-    ratio: f64,
-    nanos_per_pass: f64,
 }
 
 fn main() -> ExitCode {
@@ -88,7 +83,7 @@ fn main() -> ExitCode {
 
 fn run() -> Result<ExitCode, String> {
     let options = options()?;
-    let corpus = load(Path::new(CORPUS))?;
+    let corpus = load(&options.corpus)?;
     println!(
         "corpus: {} fixtures, {} parse, {} convert",
         corpus.texts.len(),
@@ -102,26 +97,41 @@ fn run() -> Result<ExitCode, String> {
             m.stage, m.ratio, m.nanos_per_pass
         );
     }
+    let existing = read_baseline(&options.baseline);
+    let threshold = existing
+        .as_ref()
+        .map_or(DEFAULT_THRESHOLD, |baseline| baseline.threshold);
+    let json = gate::to_json(&measurements, &options.runner, threshold);
+    if let Some(out) = &options.out {
+        write(out, &json)?;
+    }
     if options.save {
-        let threshold = read_baseline(&options.baseline)
-            .map(|b| b.threshold)
-            .unwrap_or(DEFAULT_THRESHOLD);
-        let json = to_json(&measurements, &options.runner, threshold);
-        if let Some(dir) = options.baseline.parent() {
-            std::fs::create_dir_all(dir)
-                .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-        }
-        std::fs::write(&options.baseline, json)
-            .map_err(|e| format!("cannot write {}: {e}", options.baseline.display()))?;
+        write(&options.baseline, &json)?;
         println!("baseline written to {}", options.baseline.display());
         return Ok(ExitCode::SUCCESS);
     }
-    let baseline = read_baseline(&options.baseline)?;
-    if let Some(out) = &options.out {
-        let json = to_json(&measurements, &options.runner, baseline.threshold);
-        std::fs::write(out, json).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
+    let (verdict, lines) = gate::judge(&measurements, &existing?, &options.runner);
+    for line in lines {
+        println!("{line}");
     }
-    Ok(compare(&measurements, &baseline, &options.runner))
+    Ok(match verdict {
+        Verdict::Regressed => ExitCode::FAILURE,
+        Verdict::Pass | Verdict::NotEnforced => ExitCode::SUCCESS,
+    })
+}
+
+fn read_baseline(path: &Path) -> Result<Baseline, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read the baseline {}: {e}", path.display()))?;
+    gate::parse_baseline(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn write(path: &Path, text: &str) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
+    std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 fn options() -> Result<Options, String> {
@@ -130,6 +140,7 @@ fn options() -> Result<Options, String> {
         save: false,
         out: None,
         runner: std::env::var("PERF_RUNNER").unwrap_or_else(|_| "local".to_owned()),
+        corpus: PathBuf::from(CORPUS),
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -140,10 +151,11 @@ fn options() -> Result<Options, String> {
             "--baseline" => options.baseline = rooted(&value(&mut args, &arg)?),
             "--out" => options.out = Some(rooted(&value(&mut args, &arg)?)),
             "--runner" => options.runner = value(&mut args, &arg)?,
+            "--corpus" => options.corpus = rooted(&value(&mut args, &arg)?),
             other => {
                 return Err(format!(
                     "unknown argument `{other}`; expected --save-baseline, \
-                     --baseline FILE, --out FILE or --runner NAME"
+                     --baseline FILE, --out FILE, --runner NAME or --corpus DIR"
                 ))
             }
         }
@@ -311,133 +323,4 @@ fn measure(corpus: &Corpus) -> Vec<Measurement> {
 fn median(values: &mut [f64]) -> f64 {
     values.sort_by(f64::total_cmp);
     values.get(values.len() / 2).copied().unwrap_or(f64::NAN)
-}
-
-struct Baseline {
-    threshold: f64,
-    runner: String,
-    ratios: Vec<(&'static str, f64)>,
-}
-
-/// Reads the baseline this bench writes. It is a flat JSON object, so the
-/// reader looks each key up by name rather than carrying a JSON parser.
-fn read_baseline(path: &Path) -> Result<Baseline, String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read the baseline {}: {e}", path.display()))?;
-    let threshold = number_after(&text, "threshold")
-        .ok_or_else(|| format!("{} has no numeric \"threshold\"", path.display()))?;
-    let runner = string_after(&text, "runner").unwrap_or_default();
-    let mut ratios = Vec::new();
-    for stage in STAGES {
-        let ratio = number_after(&text, stage)
-            .ok_or_else(|| format!("{} has no numeric \"{stage}\"", path.display()))?;
-        ratios.push((stage, ratio));
-    }
-    Ok(Baseline {
-        threshold,
-        runner,
-        ratios,
-    })
-}
-
-/// The text after `"key":`, with leading whitespace removed.
-fn value_after<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    let quoted = format!("\"{key}\"");
-    let start = text.find(&quoted)? + quoted.len();
-    text.get(start..)?
-        .trim_start()
-        .strip_prefix(':')
-        .map(str::trim_start)
-}
-
-fn number_after(text: &str, key: &str) -> Option<f64> {
-    let rest = value_after(text, key)?;
-    let end = rest
-        .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | 'e' | 'E')))
-        .unwrap_or(rest.len());
-    rest.get(..end)?.parse().ok()
-}
-
-fn string_after(text: &str, key: &str) -> Option<String> {
-    let rest = value_after(text, key)?.strip_prefix('"')?;
-    rest.find('"')
-        .and_then(|end| rest.get(..end))
-        .map(str::to_owned)
-}
-
-fn to_json(measurements: &[Measurement], runner: &str, threshold: f64) -> String {
-    let mut json = String::from("{\n");
-    let _ = writeln!(json, "  \"runner\": \"{runner}\",");
-    let _ = writeln!(json, "  \"threshold\": {threshold},");
-    json.push_str("  \"unit\": \"median ratio of one corpus pass to the calibration workload\",\n");
-    json.push_str("  \"ratios\": {\n");
-    for (index, m) in measurements.iter().enumerate() {
-        let comma = if index + 1 < measurements.len() {
-            ","
-        } else {
-            ""
-        };
-        let _ = writeln!(json, "    \"{}\": {:.6}{comma}", m.stage, m.ratio);
-    }
-    json.push_str("  },\n");
-    json.push_str("  \"nanos_per_pass\": {\n");
-    for (index, m) in measurements.iter().enumerate() {
-        let comma = if index + 1 < measurements.len() {
-            ","
-        } else {
-            ""
-        };
-        let _ = writeln!(
-            json,
-            "    \"{}_ns\": {:.0}{comma}",
-            m.stage, m.nanos_per_pass
-        );
-    }
-    json.push_str("  }\n}\n");
-    json
-}
-
-fn compare(measurements: &[Measurement], baseline: &Baseline, runner: &str) -> ExitCode {
-    println!(
-        "baseline from runner `{}`, this run on `{runner}`, threshold {:.0}%",
-        baseline.runner,
-        baseline.threshold * 100.0
-    );
-    let mut regressed = false;
-    for (stage, expected) in &baseline.ratios {
-        let Some(m) = measurements.iter().find(|m| m.stage == *stage) else {
-            continue;
-        };
-        let change = m.ratio / expected - 1.0;
-        let verdict = if change > baseline.threshold {
-            regressed = true;
-            "REGRESSED"
-        } else if change < -baseline.threshold {
-            "faster: consider refreshing the baseline"
-        } else {
-            "ok"
-        };
-        println!(
-            "{stage:<10} {:>+8.1}%  ({:.4} against {:.4})  {verdict}",
-            change * 100.0,
-            m.ratio,
-            expected
-        );
-    }
-    if baseline.runner != runner {
-        // Ratios still shift between processor families, so only a baseline
-        // taken on the same runner type is held to the threshold.
-        println!(
-            "warning: the baseline was measured on `{}`, not `{runner}`; \
-             the comparison is reported but not enforced. Refresh the baseline \
-             on `{runner}` to enforce it.",
-            baseline.runner
-        );
-        ExitCode::SUCCESS
-    } else if regressed {
-        println!("performance regression past the threshold");
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
 }
