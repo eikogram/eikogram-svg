@@ -1,0 +1,111 @@
+name: qualify
+
+# Runs the test suite, the receipts and the Node smoke test on every OS/arch
+# and publishes one qualification-<target>.json per target plus the merged
+# qualification.json. Call it from a release workflow or run it by hand.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    name: Qualify ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-latest
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+          - target: macos-arm64
+            os: macos-latest
+          - target: macos-x64
+            os: macos-15-intel
+          - target: windows-x64
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: claricle/vectory-testsuite
+          path: vectory-testsuite
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run the test suite
+        id: tests
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          cargo test --workspace 2>&1 | tee test.log
+      - name: Emit the receipts
+        id: receipts
+        continue-on-error: true
+        run: cargo run -p vectory-vim --example receipts -- --out receipts-vectory.json
+      - name: Build the Node package and run the smoke test
+        id: node
+        continue-on-error: true
+        run: |
+          cargo install wasm-pack --version 0.13.1 --locked
+          wasm-pack build crates/vectory-wasm --target nodejs --out-dir ../../pkg/nodejs
+          node crates/vectory-wasm/tests/node-smoke.mjs
+      - name: Write the qualification record
+        if: always()
+        env:
+          TARGET: ${{ matrix.target }}
+          RUNNER_OS_NAME: ${{ matrix.os }}
+          TESTS: ${{ steps.tests.outcome }}
+          RECEIPTS: ${{ steps.receipts.outcome }}
+          NODE: ${{ steps.node.outcome }}
+        run: |
+          status() { if [ "$1" = success ]; then echo 0; else echo 1; fi; }
+          touch test.log receipts-vectory.json
+          python3 scripts/merge-qualification.py record \
+            --target "$TARGET" --os "$RUNNER_OS_NAME" \
+            --test-log test.log --test-status "$(status "$TESTS")" \
+            --receipts receipts-vectory.json --receipts-status "$(status "$RECEIPTS")" \
+            --node-status "$(status "$NODE")" \
+            --out "qualification-$TARGET.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qualification-${{ matrix.target }}
+          path: qualification-${{ matrix.target }}.json
+      - name: Fail the job when a step failed
+        if: steps.tests.outcome != 'success' || steps.receipts.outcome != 'success' || steps.node.outcome != 'success'
+        run: exit 1
+
+  merge:
+    name: Merge qualification.json
+    needs: qualify
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: qualification-*
+          path: records
+          merge-multiple: true
+      - name: Merge the records
+        run: python3 scripts/merge-qualification.py merge --out qualification.json records/qualification-*.json
+      - name: Check the merged file is JSON
+        run: python3 -m json.tool qualification.json > /dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qualification
+          path: qualification.json
