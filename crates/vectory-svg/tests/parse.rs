@@ -29,9 +29,16 @@ fn readme_paragraph(opening: &str) -> String {
 #[test]
 fn readme_lists_every_typed_element() {
     let paragraph = readme_paragraph("**Elements.**");
-    let count = ["Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen", "Twenty"]
-        .get(SvgElementName::TYPED.len().wrapping_sub(15))
-        .expect("a count word for the typed set");
+    let count = [
+        "Fifteen",
+        "Sixteen",
+        "Seventeen",
+        "Eighteen",
+        "Nineteen",
+        "Twenty",
+    ]
+    .get(SvgElementName::TYPED.len().wrapping_sub(15))
+    .expect("a count word for the typed set");
     assert!(
         paragraph.contains(&format!("{count} names are typed")),
         "README miscounts the typed elements: {paragraph}"

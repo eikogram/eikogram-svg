@@ -573,7 +573,10 @@ fn text_and_tspan_are_typed_with_length_lists_and_ordered_runs() {
     );
     assert_eq!(
         text.attribute(Attribute::Dx),
-        Some(&AttributeValue::LengthList(vec![Length::new(1.0, Unit::Em)]))
+        Some(&AttributeValue::LengthList(vec![Length::new(
+            1.0,
+            Unit::Em
+        )]))
     );
     assert_eq!(
         text.attribute(Attribute::Dy),
@@ -597,7 +600,10 @@ fn text_and_tspan_are_typed_with_length_lists_and_ordered_runs() {
     let bright = &text.children[0];
     assert_eq!(
         bright.attribute(Attribute::Dy),
-        Some(&AttributeValue::LengthList(vec![Length::new(3.0, Unit::Px)]))
+        Some(&AttributeValue::LengthList(vec![Length::new(
+            3.0,
+            Unit::Px
+        )]))
     );
     assert_eq!(bright.text_runs, vec![run(0, "bright")]);
     assert_eq!(text.children[1].text_runs, vec![run(0, "world")]);

@@ -26,11 +26,7 @@ fn the_golden_counts_fixture_text_as_supported() {
         serde_json::from_str(include_str!("fixtures/coverage.json")).expect("valid golden JSON");
     let unsupported = golden["files"]
         .as_array()
-        .and_then(|files| {
-            files
-                .iter()
-                .find(|file| file["path"] == "unsupported.svg")
-        })
+        .and_then(|files| files.iter().find(|file| file["path"] == "unsupported.svg"))
         .expect("unsupported.svg is in the golden");
     let elements = &unsupported["counts"]["elements"];
     assert_eq!(elements["supported"]["text"], 1);
