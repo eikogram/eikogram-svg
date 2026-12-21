@@ -69,6 +69,17 @@ jobs:
       - name: Publish dry-run in dependency order
         run: cargo publish --workspace --dry-run --allow-dirty
 
+  msrv:
+    name: Check on the minimum Rust version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      # Keep this version equal to rust-version in the workspace Cargo.toml.
+      - uses: dtolnay/rust-toolchain@1.85
+      - run: cargo check --workspace
+
   wasm:
     name: Build for the browser target
     runs-on: ubuntu-latest
