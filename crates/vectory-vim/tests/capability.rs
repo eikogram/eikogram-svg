@@ -16,7 +16,7 @@ fn vim_and_svg_capabilities_and_directional_ledgers_have_expected_json(
             "shadings.radial": "partial",
             "shadings.mesh": "partial",
             "clipping": "none",
-            "text_semantics": "none",
+            "text_semantics": "partial",
             "color_spaces.srgb": "full",
             "color_spaces.non_srgb": "none"
         })
@@ -56,12 +56,62 @@ fn vim_and_svg_capabilities_and_directional_ledgers_have_expected_json(
             {"feature": "shadings.radial", "effect": "kept"},
             {"feature": "shadings.mesh", "effect": "kept"},
             {"feature": "clipping", "effect": "dropped"},
-            {"feature": "text_semantics", "effect": "dropped"},
+            {"feature": "text_semantics", "effect": "kept"},
             {"feature": "color_spaces.srgb", "effect": "kept"},
             {"feature": "color_spaces.non_srgb", "effect": "dropped"}
         ])
     );
     Ok(())
+}
+
+#[test]
+fn text_semantics_is_partial_for_the_vim() {
+    use vectory_vim::capability::{attribute_support, element_support};
+
+    let vim = Capabilities::vim();
+    assert_eq!(vim.support(Capability::TextSemantics), Support::Partial);
+    // SVG text survives the trip into the VIM, so it is no longer dropped.
+    let entries = Capabilities::svg().diff(&vim);
+    let kept = CapabilityEntry {
+        feature: Capability::TextSemantics,
+        effect: CapabilityEffect::Kept,
+    };
+    assert!(entries.contains(&kept));
+
+    assert_eq!(element_support("text"), Support::Partial);
+    assert_eq!(element_support("tspan"), Support::Partial);
+    assert_eq!(element_support("textPath"), Support::None);
+    for element in ["text", "tspan"] {
+        for attribute in [
+            "x",
+            "y",
+            "dx",
+            "dy",
+            "font-family",
+            "font-size",
+            "font-weight",
+            "font-style",
+            "text-anchor",
+            "fill",
+        ] {
+            assert_eq!(
+                attribute_support(element, attribute),
+                Support::Full,
+                "{element}@{attribute}"
+            );
+        }
+        for attribute in ["rotate", "lengthAdjust", "textLength"] {
+            assert_eq!(
+                attribute_support(element, attribute),
+                Support::None,
+                "{element}@{attribute}"
+            );
+        }
+    }
+    assert_eq!(attribute_support("text", "transform"), Support::Full);
+    assert_eq!(attribute_support("tspan", "transform"), Support::None);
+    assert_eq!(attribute_support("g", "font-family"), Support::Full);
+    assert_eq!(attribute_support("rect", "font-family"), Support::None);
 }
 
 #[test]

@@ -7,7 +7,8 @@
 //! or a drawing authored by hand all produce the same shape of data.
 //!
 //! The model covers the seven SVG shape primitives plus groups, which is every
-//! shape [`vectory_svg`] types. A primitive keeps its own geometry type when a
+//! shape [`vectory_svg`] types, and text as runs of content with their
+//! position, font and style. A primitive keeps its own geometry type when a
 //! transform allows it and becomes a [`Geometry::Path`] when it does not, so no
 //! shape needs an approximation to be represented.
 
@@ -163,6 +164,228 @@ pub enum Geometry {
     Polygon(Vec<Point>),
     /// A container of shapes, preserving the source's grouping.
     Group(Vec<Shape>),
+    /// Runs of text, each with its own position, font and style.
+    Text(Text),
+}
+
+/// A block of text: the runs an SVG `text` element and its `tspan` children
+/// hold, in document order.
+///
+/// Glyph layout is not computed, so a run's position is what the source
+/// declared, resolved into user units: a run without `x` or `y` continues
+/// where the previous run's glyphs end. A pure translation is folded into the
+/// runs' absolute positions; any other transform stays in
+/// [`Text::transform`], because scaling, rotating or skewing text changes its
+/// glyphs and not only where they sit.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Text {
+    /// The runs, in the order their content is drawn.
+    pub runs: Vec<TextRun>,
+    /// Maps the runs' coordinate system to user space. Identity unless the
+    /// text was scaled, rotated or skewed.
+    pub transform: Transform,
+}
+
+impl Text {
+    /// Text made of the given runs, in user space.
+    pub const fn new(runs: Vec<TextRun>) -> Self {
+        Self {
+            runs,
+            transform: Transform::identity(),
+        }
+    }
+
+    /// The text with a transform applied.
+    ///
+    /// When the combined transform is a pure translation it is folded into
+    /// every absolute run position and the result is in user space; otherwise
+    /// the combined transform is kept and the positions are left alone.
+    pub fn transformed(&self, transform: Transform) -> Self {
+        let combined = transform.multiply(self.transform);
+        let translation =
+            combined.a == 1.0 && combined.b == 0.0 && combined.c == 0.0 && combined.d == 1.0;
+        if !translation {
+            return Self {
+                runs: self.runs.clone(),
+                transform: combined,
+            };
+        }
+        let runs = self
+            .runs
+            .iter()
+            .map(|run| TextRun {
+                x: run.x.map(|x| x + combined.e),
+                y: run.y.map(|y| y + combined.f),
+                ..run.clone()
+            })
+            .collect();
+        Self::new(runs)
+    }
+}
+
+/// One run of text with its resolved position, font and style.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TextRun {
+    /// The characters, with the source's leading and trailing whitespace
+    /// removed.
+    pub content: String,
+    /// Absolute horizontal position of the first character, or `None` to
+    /// continue from the end of the previous run.
+    pub x: Option<f64>,
+    /// Absolute vertical position of the first character, or `None` to
+    /// continue from the end of the previous run.
+    pub y: Option<f64>,
+    /// Horizontal shift applied before the first character.
+    pub dx: f64,
+    /// Vertical shift applied before the first character.
+    pub dy: f64,
+    /// The font and anchoring, with inheritance resolved.
+    pub text_style: TextStyle,
+    /// The paint, with inheritance resolved.
+    pub style: Style,
+}
+
+impl TextRun {
+    /// A run at an absolute position, in the default font and style.
+    pub fn new(content: impl Into<String>, x: f64, y: f64) -> Self {
+        Self {
+            content: content.into(),
+            x: Some(x),
+            y: Some(y),
+            dx: 0.0,
+            dy: 0.0,
+            text_style: TextStyle::default(),
+            style: Style::default(),
+        }
+    }
+}
+
+/// The font a run is set in and how it anchors to its position.
+///
+/// The defaults are the CSS initial values: no family, which leaves the choice
+/// to the renderer, a size of 16 user units, normal weight and style, and
+/// start anchoring.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TextStyle {
+    /// The `font-family` list as written, or `None` for the renderer's choice.
+    pub font_family: Option<String>,
+    /// Font size in user units.
+    pub font_size: f64,
+    /// Numeric font weight, `400` for normal and `700` for bold.
+    pub font_weight: u16,
+    /// Upright, italic or oblique.
+    pub font_style: FontStyle,
+    /// Which point of the text sits at its position.
+    pub text_anchor: TextAnchor,
+}
+
+impl Default for TextStyle {
+    fn default() -> Self {
+        Self {
+            font_family: None,
+            font_size: 16.0,
+            font_weight: 400,
+            font_style: FontStyle::Normal,
+            text_anchor: TextAnchor::Start,
+        }
+    }
+}
+
+impl TextStyle {
+    /// The properties that differ from `parent`, as attribute names and values.
+    pub fn differences(&self, parent: &TextStyle) -> Vec<(&'static str, String)> {
+        let mut differences = Vec::new();
+        if self.font_family != parent.font_family {
+            if let Some(family) = &self.font_family {
+                differences.push(("font-family", family.clone()));
+            }
+        }
+        if self.font_size != parent.font_size {
+            differences.push(("font-size", vectory_svg::format_number(self.font_size)));
+        }
+        if self.font_weight != parent.font_weight {
+            differences.push(("font-weight", self.font_weight.to_string()));
+        }
+        if self.font_style != parent.font_style {
+            differences.push(("font-style", self.font_style.as_str().to_string()));
+        }
+        if self.text_anchor != parent.text_anchor {
+            differences.push(("text-anchor", self.text_anchor.as_str().to_string()));
+        }
+        differences
+    }
+}
+
+/// Whether glyphs are upright or slanted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum FontStyle {
+    /// Upright glyphs.
+    #[default]
+    Normal,
+    /// The font's italic face.
+    Italic,
+    /// Slanted upright glyphs.
+    Oblique,
+}
+
+impl FontStyle {
+    /// The attribute value this serializes as.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Italic => "italic",
+            Self::Oblique => "oblique",
+        }
+    }
+
+    /// Reads a `font-style` value. An oblique angle is accepted and dropped.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        match text {
+            "normal" => Some(Self::Normal),
+            "italic" => Some(Self::Italic),
+            _ if text == "oblique" || text.starts_with("oblique ") => Some(Self::Oblique),
+            _ => None,
+        }
+    }
+}
+
+/// Which point of a run of text sits at its position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum TextAnchor {
+    /// The start of the text.
+    #[default]
+    Start,
+    /// The middle of the text.
+    Middle,
+    /// The end of the text.
+    End,
+}
+
+impl TextAnchor {
+    /// The attribute value this serializes as.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Middle => "middle",
+            Self::End => "end",
+        }
+    }
+
+    /// Reads a `text-anchor` value.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim() {
+            "start" => Some(Self::Start),
+            "middle" => Some(Self::Middle),
+            "end" => Some(Self::End),
+            _ => None,
+        }
+    }
 }
 
 impl Geometry {
@@ -170,7 +393,8 @@ impl Geometry {
     ///
     /// Rounded corners and circles become arcs, so the conversion is exact: the
     /// path traces the same curve as the primitive it came from. For a group it
-    /// is the concatenation of its children's paths.
+    /// is the concatenation of its children's paths. Text has no outline without
+    /// a font to lay it out, so its path is empty.
     pub fn to_path(&self) -> Vec<PathCommand> {
         match self {
             Self::Path(commands) => commands.clone(),
@@ -194,6 +418,7 @@ impl Geometry {
                 .iter()
                 .flat_map(|child| child.resolved_geometry().to_path())
                 .collect(),
+            Self::Text(_) => Vec::new(),
         }
     }
 
@@ -205,10 +430,13 @@ impl Geometry {
     /// the two scales differ. Any other transform produces a path, because a
     /// rotated rectangle is not a rectangle; the path is exact, since an arc maps
     /// to an arc. A group is left alone, because its children carry their own
-    /// transforms.
+    /// transforms. Text keeps its runs, as [`Text::transformed`] describes.
     pub fn transformed(&self, transform: Transform) -> Geometry {
         if transform.is_identity() {
             return self.clone();
+        }
+        if let Self::Text(text) = self {
+            return Self::Text(text.transformed(transform));
         }
         if transform.is_axis_aligned() {
             if let Some(scaled) = self.scaled_axis_aligned(transform) {
@@ -287,7 +515,7 @@ impl Geometry {
             Self::Polygon(points) => Some(Self::Polygon(
                 points.iter().map(|point| transform.apply(*point)).collect(),
             )),
-            Self::Group(_) => None,
+            Self::Group(_) | Self::Text(_) => None,
         }
     }
 
@@ -302,6 +530,7 @@ impl Geometry {
             Self::Polyline(_) => "polyline",
             Self::Polygon(_) => "polygon",
             Self::Group(_) => "g",
+            Self::Text(_) => "text",
         }
     }
 }

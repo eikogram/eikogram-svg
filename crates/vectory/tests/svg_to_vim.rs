@@ -47,7 +47,7 @@ const FIXTURES: &[(&str, &str, usize, usize)] = &[
         "unsupported",
         include_str!("../../vectory-svg/tests/fixtures/unsupported.svg"),
         2,
-        9,
+        8,
     ),
     (
         "empty-path",
@@ -76,6 +76,8 @@ fn leaves(shapes: &[Shape]) -> Vec<&Shape> {
         match &shape.geometry {
             Geometry::Group(children) => result.extend(leaves(children)),
             Geometry::Path(_) => result.push(shape),
+            // Text has no outline, so it is not a path leaf.
+            Geometry::Text(_) => {}
             other => panic!("expected a path, found {other:?}"),
         }
     }
@@ -374,7 +376,6 @@ fn unsupported_content_is_accounted_for() {
         summary(&losses),
         [
             (LossKind::UnsupportedElement, "style"),
-            (LossKind::UnsupportedElement, "text"),
             (LossKind::UnsupportedElement, "foreignObject"),
             (LossKind::UnsupportedElement, "animate"),
             (LossKind::UnsupportedElement, "title"),
@@ -382,6 +383,58 @@ fn unsupported_content_is_accounted_for() {
             (LossKind::UnsupportedAttribute, "circle@stroke-dasharray"),
             (LossKind::UnsupportedAttribute, "g@class"),
             (LossKind::UnsupportedAttribute, "g@id"),
+        ]
+    );
+}
+
+#[test]
+fn the_unsupported_fixture_keeps_its_text() {
+    let (drawing, _) = convert("unsupported");
+    let Geometry::Text(text) = &drawing.shapes[0].geometry else {
+        panic!("expected text, found {:?}", drawing.shapes[0].geometry);
+    };
+    assert_eq!(text.runs.len(), 1);
+    assert_eq!(text.runs[0].content, "hello");
+    assert_eq!((text.runs[0].x, text.runs[0].y), (Some(10.0), Some(20.0)));
+}
+
+#[test]
+fn text_and_tspans_convert_to_text_runs_and_report_what_they_drop() {
+    let document = SvgDocument::parse(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">
+  <text x="5" y="40" font-size="10" textLength="80" lengthAdjust="spacingAndGlyphs">Hi <tspan dx="2" rotate="15" font-family="serif">there</tspan><tspan x="60" y="45" dy="0.5em">again</tspan><textPath href="#curve">curved</textPath></text>
+</svg>"##,
+    )
+    .expect("document parses");
+    let (drawing, losses) = vectory::svg_to_vim(&document).expect("document converts");
+    assert_eq!(drawing.shapes.len(), 1);
+    let Geometry::Text(text) = &drawing.shapes[0].geometry else {
+        panic!("expected text, found {:?}", drawing.shapes[0].geometry);
+    };
+    assert_eq!(text.transform, Transform::identity());
+    let runs: Vec<_> = text
+        .runs
+        .iter()
+        .map(|run| (run.content.as_str(), run.x, run.y, run.dx, run.dy))
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            ("Hi", Some(5.0), Some(40.0), 0.0, 0.0),
+            ("there", None, None, 2.0, 0.0),
+            ("again", Some(60.0), Some(45.0), 0.0, 5.0),
+        ]
+    );
+    assert_eq!(text.runs[0].text_style.font_family, None);
+    assert_eq!(text.runs[1].text_style.font_family.as_deref(), Some("serif"));
+    assert!(text.runs.iter().all(|run| run.text_style.font_size == 10.0));
+    assert_eq!(
+        summary(&losses),
+        [
+            (LossKind::UnsupportedAttribute, "tspan@rotate"),
+            (LossKind::UnsupportedElement, "textPath"),
+            (LossKind::UnsupportedAttribute, "text@textLength"),
+            (LossKind::UnsupportedAttribute, "text@lengthAdjust"),
         ]
     );
 }

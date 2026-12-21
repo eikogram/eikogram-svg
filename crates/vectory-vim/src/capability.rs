@@ -113,7 +113,11 @@ impl Capabilities {
                 Transparency | Srgb => Support::Full,
                 // Paint::Uri keeps the reference regardless of shading type.
                 LinearShading | RadialShading | MeshShading => Support::Partial,
-                Clipping | TextSemantics | NonSrgb => Support::None,
+                // Text runs keep their content, position, font and style, but
+                // glyph layout, text paths and per-glyph attributes are not
+                // modeled.
+                TextSemantics => Support::Partial,
+                Clipping | NonSrgb => Support::None,
             };
             (feature, level)
         }))
@@ -177,7 +181,7 @@ impl Capabilities {
 
 /// The kinds of geometry the model holds.
 pub const GEOMETRY_KINDS: &[&str] = &[
-    "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "group",
+    "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "group", "text",
 ];
 
 /// The style properties the model holds.
@@ -213,6 +217,7 @@ pub fn known_elements() -> BTreeSet<&'static str> {
         "desc",
         "text",
         "tspan",
+        "textPath",
         "foreignObject",
         "linearGradient",
         "radialGradient",
@@ -245,6 +250,9 @@ pub fn element_support(name: &str) -> Support {
         // Resolved by inlining the referenced element; the reference itself does
         // not survive.
         "use" | "symbol" | "defs" => Support::Partial,
+        // Read into text runs; glyph layout is not computed, and an element's
+        // own characters are placed before its `tspan` children.
+        "text" | "tspan" => Support::Partial,
         _ => Support::None,
     }
 }
@@ -269,9 +277,20 @@ pub fn attribute_support(element: &str, attribute: &str) -> Support {
             | "polyline"
             | "polygon"
             | "use"
+            | "text"
+            | "tspan"
     );
+    // Elements whose font properties reach text: the text content elements
+    // and the containers they inherit from.
+    let sets_font = matches!(element, "svg" | "g" | "use" | "text" | "tspan");
     match attribute {
-        "transform" if renders => Support::Full,
+        "transform" if renders && element != "tspan" => Support::Full,
+        "x" | "y" | "dx" | "dy" if matches!(element, "text" | "tspan") => Support::Full,
+        "font-family" | "font-size" | "font-weight" | "font-style" | "text-anchor"
+            if sets_font =>
+        {
+            Support::Full
+        }
         "viewBox" | "width" | "height" if element == "svg" => Support::Full,
         "d" if element == "path" => Support::Full,
         "points" if matches!(element, "polyline" | "polygon") => Support::Full,
