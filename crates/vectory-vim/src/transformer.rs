@@ -476,7 +476,8 @@ impl<'d> Converter<'d> {
     ///
     /// The element's own characters form the first run and each `tspan`
     /// follows in document order, because the SVG model keeps an element's
-    /// text apart from its children. A `text` element's `x`, `y`, `dx` and
+    /// text apart from its children; an element that mixes the two is
+    /// reported, since its order and inner whitespace are lost. A `text` element's `x`, `y`, `dx` and
     /// `dy` place the first character drawn, whichever run it is in, unless
     /// that run's `tspan` sets its own. Any other child — `textPath`, `a`, an
     /// animation — is reported and dropped with its content.
@@ -519,6 +520,20 @@ impl<'d> Converter<'d> {
         mut pending: Option<Position>,
         runs: &mut Vec<TextRun>,
     ) -> Option<Position> {
+        if node.text.is_some() && !node.children.is_empty() {
+            // The SVG model joins and trims an element's own characters, so
+            // where they fell among the children, and the whitespace between
+            // them, is already gone.
+            let name = node.name.to_string();
+            self.ledger.push(
+                LossKind::UnsupportedElement,
+                name.clone(),
+                format!(
+                    "`{name}` mixes characters with child elements: its own characters are \
+                     placed before the children and the whitespace between them is dropped"
+                ),
+            );
+        }
         if let Some(content) = &node.text {
             let at = pending.take().unwrap_or_default();
             runs.push(TextRun {

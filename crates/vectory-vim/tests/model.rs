@@ -64,7 +64,52 @@ fn svg_text_and_tspans_become_text_runs() {
         .iter()
         .map(|loss| (loss.kind, loss.subject.as_str()))
         .collect();
-    assert_eq!(summary, [(LossKind::UnsupportedElement, "textPath")]);
+    assert_eq!(
+        summary,
+        [
+            (LossKind::UnsupportedElement, "text"),
+            (LossKind::UnsupportedElement, "textPath"),
+        ]
+    );
+}
+
+#[test]
+fn text_mixed_with_tspans_is_reported_as_reordered() {
+    let (drawing, losses) = vectory_vim::from_svg_str(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20">
+  <text x="1" y="10">Total: <tspan font-weight="bold">5</tspan> items</text>
+</svg>"#,
+    )
+    .expect("document converts");
+    // The SVG model has already joined "Total:" and "items", so the runs come
+    // out in that order; the ledger says the order and spacing are not the
+    // source's.
+    let contents: Vec<_> = text_of(&drawing.shapes[0])
+        .runs
+        .iter()
+        .map(|run| run.content.as_str())
+        .collect();
+    assert_eq!(contents, ["Total:  items", "5"]);
+    assert_eq!(losses.len(), 1, "{losses:?}");
+    assert_eq!(losses[0].kind, LossKind::UnsupportedElement);
+    assert_eq!(losses[0].subject, "text");
+    assert!(losses[0].detail.contains("placed before the children"));
+    assert!(losses[0].detail.contains("whitespace"));
+}
+
+#[test]
+fn text_without_child_elements_or_without_own_characters_is_not_reported() {
+    let (_, losses) = vectory_vim::from_svg_str(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20">
+  <text x="1" y="10">plain</text>
+  <text x="1" y="20">
+    <tspan>one</tspan>
+    <tspan dx="2">two</tspan>
+  </text>
+</svg>"#,
+    )
+    .expect("document converts");
+    assert!(losses.is_empty(), "{losses:?}");
 }
 
 #[test]

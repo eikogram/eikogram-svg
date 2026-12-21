@@ -417,6 +417,8 @@ fn text_and_tspans_convert_to_text_runs_and_report_what_they_drop() {
         .iter()
         .map(|run| (run.content.as_str(), run.x, run.y, run.dx, run.dy))
         .collect();
+    // The space after "Hi" does not survive the SVG model's trimming; the
+    // ledger's first entry reports that, so the run is not a silent loss.
     assert_eq!(
         runs,
         [
@@ -431,6 +433,7 @@ fn text_and_tspans_convert_to_text_runs_and_report_what_they_drop() {
     assert_eq!(
         summary(&losses),
         [
+            (LossKind::UnsupportedElement, "text"),
             (LossKind::UnsupportedAttribute, "tspan@rotate"),
             (LossKind::UnsupportedElement, "textPath"),
             (LossKind::UnsupportedAttribute, "text@textLength"),
