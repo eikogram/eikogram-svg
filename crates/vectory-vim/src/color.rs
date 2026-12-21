@@ -6,9 +6,20 @@
 //! comma-separated and space-separated syntaxes.
 //!
 //! Out-of-gamut components are clamped, as CSS requires, rather than rejected.
-//! Anything else — `hsl()`, `color()`, `lab()`, `var()` — parses to `None`, so
-//! the caller can report it as a loss.
+//! Anything else — `hsl()`, `color()`, `lab()`, `var()` — parses to `None` from
+//! [`parse_color`], so the caller can report it as a loss.
+//!
+//! # CSS Color 4
+//!
+//! [`parse_css_color`] reads the CSS Color 4 forms as well: `hsl()`, `hwb()`,
+//! `lab()`, `lch()`, `oklab()`, `oklch()`, and `color()` with every predefined
+//! color space. The result is a [`CssColor`], which keeps the components and
+//! the alpha in the space the source wrote them in, so nothing is lost by
+//! reading it. [`CssColor::to_srgb`] converts with the CSS Color 4 reference
+//! algorithms, and [`CssColor::to_css`] writes the canonical text back in the
+//! source space.
 
+use std::f64::consts::PI;
 use std::fmt;
 
 /// An 8-bit sRGB color.
@@ -399,4 +410,603 @@ fn scale_to_byte(value: f64) -> u8 {
         return 0;
     }
     value.round().clamp(0.0, 255.0) as u8
+}
+
+/// The color space a [`CssColor`] holds its components in.
+///
+/// The component ranges follow CSS Color 4; the comment on each variant names
+/// them in the order they are stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ColorSpace {
+    /// The legacy sRGB forms: named colors, hex, `rgb()` and `rgba()`. Red,
+    /// green and blue in `0..=255`.
+    Rgb,
+    /// `hsl()`: hue in degrees, saturation and lightness in `0..=100`.
+    Hsl,
+    /// `hwb()`: hue in degrees, whiteness and blackness in `0..=100`.
+    Hwb,
+    /// `lab()`: CIE Lab against D50. Lightness in `0..=100`, then a and b.
+    Lab,
+    /// `lch()`: CIE LCh against D50. Lightness, chroma, hue in degrees.
+    Lch,
+    /// `oklab()`: lightness in `0..=1`, then a and b.
+    Oklab,
+    /// `oklch()`: lightness in `0..=1`, chroma, hue in degrees.
+    Oklch,
+    /// `color(srgb …)`: red, green and blue in `0..=1`.
+    Srgb,
+    /// `color(srgb-linear …)`: linear-light sRGB in `0..=1`.
+    SrgbLinear,
+    /// `color(display-p3 …)`: red, green and blue in `0..=1`.
+    DisplayP3,
+    /// `color(a98-rgb …)`: red, green and blue in `0..=1`.
+    A98Rgb,
+    /// `color(prophoto-rgb …)`: red, green and blue in `0..=1`.
+    ProphotoRgb,
+    /// `color(rec2020 …)`: red, green and blue in `0..=1`.
+    Rec2020,
+    /// `color(xyz-d50 …)`: CIE XYZ against D50.
+    XyzD50,
+    /// `color(xyz-d65 …)` and `color(xyz …)`: CIE XYZ against D65.
+    XyzD65,
+}
+
+/// The `color()` spaces with the name each one is written with, `xyz` aside:
+/// it is an alias of `xyz-d65` and is written as that.
+const PREDEFINED_SPACES: [(&str, ColorSpace); 9] = [
+    ("srgb", ColorSpace::Srgb),
+    ("srgb-linear", ColorSpace::SrgbLinear),
+    ("display-p3", ColorSpace::DisplayP3),
+    ("a98-rgb", ColorSpace::A98Rgb),
+    ("prophoto-rgb", ColorSpace::ProphotoRgb),
+    ("rec2020", ColorSpace::Rec2020),
+    ("xyz-d50", ColorSpace::XyzD50),
+    ("xyz-d65", ColorSpace::XyzD65),
+    ("xyz", ColorSpace::XyzD65),
+];
+
+impl ColorSpace {
+    /// The name of a `color()` space, or `None` for the spaces that have a
+    /// function of their own.
+    pub fn predefined_name(self) -> Option<&'static str> {
+        PREDEFINED_SPACES
+            .iter()
+            .find(|(_, space)| *space == self)
+            .map(|(name, _)| *name)
+    }
+}
+
+/// A CSS color in the color space its source used.
+///
+/// Components are stored in the ranges [`ColorSpace`] documents; hues are in
+/// degrees, whatever angle unit the source wrote. Alpha is in `0..=1`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CssColor {
+    /// The space the components are in.
+    pub space: ColorSpace,
+    /// The three components, in the space's order.
+    pub components: [f64; 3],
+    /// Alpha, `1` for an opaque color.
+    pub alpha: f64,
+}
+
+impl From<Color> for CssColor {
+    fn from(color: Color) -> Self {
+        Self {
+            space: ColorSpace::Rgb,
+            components: [
+                f64::from(color.red),
+                f64::from(color.green),
+                f64::from(color.blue),
+            ],
+            alpha: f64::from(color.alpha) / 255.0,
+        }
+    }
+}
+
+impl CssColor {
+    /// A color with explicit components and alpha.
+    pub const fn new(space: ColorSpace, components: [f64; 3], alpha: f64) -> Self {
+        Self {
+            space,
+            components,
+            alpha,
+        }
+    }
+
+    /// The color as gamma-encoded sRGB, in red, green, blue, alpha order.
+    ///
+    /// The conversion follows the CSS Color 4 sample code. Colors outside the
+    /// sRGB gamut give components outside `0..=1`; nothing is clamped or gamut
+    /// mapped.
+    pub fn to_srgb(&self) -> [f64; 4] {
+        let components = self.components;
+        let [first, second, third] = components;
+        let [red, green, blue] = match self.space {
+            ColorSpace::Rgb => components.map(|value| value / 255.0),
+            ColorSpace::Srgb => components,
+            ColorSpace::Hsl => hsl_to_srgb(first, second / 100.0, third / 100.0),
+            ColorSpace::Hwb => hwb_to_srgb(first, second / 100.0, third / 100.0),
+            ColorSpace::Lab => xyz_d50_to_srgb(lab_to_xyz_d50(components)),
+            ColorSpace::Lch => xyz_d50_to_srgb(lab_to_xyz_d50(polar_to_cartesian(components))),
+            ColorSpace::Oklab => xyz_d65_to_srgb(oklab_to_xyz_d65(components)),
+            ColorSpace::Oklch => xyz_d65_to_srgb(oklab_to_xyz_d65(polar_to_cartesian(components))),
+            ColorSpace::SrgbLinear => components.map(srgb_encode),
+            ColorSpace::DisplayP3 => linear_to_srgb(&P3_TO_XYZ, components.map(srgb_decode)),
+            ColorSpace::A98Rgb => linear_to_srgb(&A98_TO_XYZ, components.map(a98_decode)),
+            ColorSpace::ProphotoRgb => {
+                xyz_d50_to_srgb(multiply(&PROPHOTO_TO_XYZ, components.map(prophoto_decode)))
+            }
+            ColorSpace::Rec2020 => linear_to_srgb(&REC2020_TO_XYZ, components.map(rec2020_decode)),
+            ColorSpace::XyzD50 => xyz_d50_to_srgb(components),
+            ColorSpace::XyzD65 => xyz_d65_to_srgb(components),
+        };
+        [red, green, blue, self.alpha]
+    }
+
+    /// The color as an 8-bit sRGB [`Color`], clamping out-of-gamut components.
+    pub fn to_color(&self) -> Color {
+        let [red, green, blue, alpha] = self.to_srgb();
+        Color::rgba(
+            scale_to_byte(red * 255.0),
+            scale_to_byte(green * 255.0),
+            scale_to_byte(blue * 255.0),
+            scale_to_byte(alpha.clamp(0.0, 1.0) * 255.0),
+        )
+    }
+
+    /// The canonical CSS text of the color, in its own space.
+    ///
+    /// Numbers are written in their shortest exact form, so the text parses
+    /// back to the same color. Percentages the source used are written as the
+    /// numbers they stand for, hues in degrees without a unit, and the alpha
+    /// only when the color is not opaque. The legacy sRGB forms are written as
+    /// hex, as [`Color::to_hex`] does.
+    pub fn to_css(&self) -> String {
+        let [first, second, third] = self.components.map(format_number);
+        let body = match self.space {
+            ColorSpace::Rgb => return self.to_color().to_hex(),
+            ColorSpace::Hsl => format!("hsl({first} {second}% {third}%"),
+            ColorSpace::Hwb => format!("hwb({first} {second}% {third}%"),
+            ColorSpace::Lab => format!("lab({first} {second} {third}"),
+            ColorSpace::Lch => format!("lch({first} {second} {third}"),
+            ColorSpace::Oklab => format!("oklab({first} {second} {third}"),
+            ColorSpace::Oklch => format!("oklch({first} {second} {third}"),
+            predefined => format!(
+                "color({} {first} {second} {third}",
+                predefined.predefined_name().unwrap_or("srgb")
+            ),
+        };
+        if self.alpha < 1.0 {
+            format!("{body} / {})", format_number(self.alpha))
+        } else {
+            format!("{body})")
+        }
+    }
+}
+
+impl fmt::Display for CssColor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.to_css())
+    }
+}
+
+/// Parses a CSS color, including the CSS Color 4 forms.
+///
+/// Every form [`parse_color`] accepts parses to the same color, in
+/// [`ColorSpace::Rgb`]. On top of those, `hsl()` and `hsla()` (both syntaxes),
+/// `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, and `color()` with the
+/// predefined spaces parse in the space they name.
+///
+/// Lightness is clamped to its range and chroma to zero and above, as CSS
+/// requires at parse time; `hsl()` and `hwb()` percentages are clamped to
+/// `0..=100`. The `none` keyword, `var()`, relative colors and malformed input
+/// return `None`.
+pub fn parse_css_color(text: &str) -> Option<CssColor> {
+    if let Some(color) = parse_color(text) {
+        return Some(CssColor::from(color));
+    }
+    let lower = text.trim().to_ascii_lowercase();
+    let (name, rest) = lower.split_once('(')?;
+    let inner = rest.strip_suffix(')')?.trim();
+    match name {
+        "hsl" | "hsla" => parse_hue_function(ColorSpace::Hsl, inner),
+        "hwb" => parse_hue_function(ColorSpace::Hwb, inner),
+        "lab" => parse_lab_function(ColorSpace::Lab, inner, 100.0, 125.0),
+        "oklab" => parse_lab_function(ColorSpace::Oklab, inner, 1.0, 0.4),
+        "lch" => parse_lch_function(ColorSpace::Lch, inner, 100.0, 150.0),
+        "oklch" => parse_lch_function(ColorSpace::Oklch, inner, 1.0, 0.4),
+        "color" => parse_color_function(inner),
+        _ => None,
+    }
+}
+
+/// The components and optional alpha of a function body.
+struct Arguments<'a> {
+    components: Vec<&'a str>,
+    alpha: Option<f64>,
+}
+
+/// Splits a space-separated function body into its components and the alpha
+/// after the slash.
+fn split_modern(inner: &str) -> Option<Arguments<'_>> {
+    let mut components = Vec::new();
+    let mut alpha_text = None;
+    let mut in_alpha = false;
+    for token in inner.split_whitespace() {
+        let (before, after) = match token.split_once('/') {
+            Some((before, after)) => (before, Some(after)),
+            None => (token, None),
+        };
+        for (text, is_alpha) in [(before, in_alpha), (after.unwrap_or(""), true)] {
+            if text.is_empty() {
+                continue;
+            }
+            if is_alpha {
+                if alpha_text.replace(text).is_some() {
+                    return None;
+                }
+            } else {
+                components.push(text);
+            }
+        }
+        if after.is_some() {
+            if in_alpha {
+                return None;
+            }
+            in_alpha = true;
+        }
+    }
+    let alpha = match alpha_text {
+        Some(text) => Some(parse_unit_alpha(text)?),
+        None if in_alpha => return None,
+        None => None,
+    };
+    Some(Arguments { components, alpha })
+}
+
+/// Parses the body of `hsl()`, `hsla()` or `hwb()`.
+fn parse_hue_function(space: ColorSpace, inner: &str) -> Option<CssColor> {
+    let arguments = if space == ColorSpace::Hsl && inner.contains(',') {
+        let mut parts = inner.split(',').map(str::trim).collect::<Vec<&str>>();
+        let alpha = match parts.len() {
+            3 => None,
+            4 => Some(parse_unit_alpha(parts.pop()?)?),
+            _ => return None,
+        };
+        Arguments {
+            components: parts,
+            alpha,
+        }
+    } else {
+        split_modern(inner)?
+    };
+    let &[hue, second, third] = arguments.components.as_slice() else {
+        return None;
+    };
+    let percentage = |text: &str| Some(parse_scaled(text, 100.0)?.clamp(0.0, 100.0));
+    Some(CssColor::new(
+        space,
+        [parse_hue(hue)?, percentage(second)?, percentage(third)?],
+        arguments.alpha.unwrap_or(1.0),
+    ))
+}
+
+/// Parses the body of `lab()` or `oklab()`, given what `100%` stands for in
+/// the lightness and in the a and b axes.
+fn parse_lab_function(
+    space: ColorSpace,
+    inner: &str,
+    lightness_max: f64,
+    axis_reference: f64,
+) -> Option<CssColor> {
+    let arguments = split_modern(inner)?;
+    let &[lightness, a, b] = arguments.components.as_slice() else {
+        return None;
+    };
+    Some(CssColor::new(
+        space,
+        [
+            parse_scaled(lightness, lightness_max)?.clamp(0.0, lightness_max),
+            parse_scaled(a, axis_reference)?,
+            parse_scaled(b, axis_reference)?,
+        ],
+        arguments.alpha.unwrap_or(1.0),
+    ))
+}
+
+/// Parses the body of `lch()` or `oklch()`, given what `100%` stands for in
+/// the lightness and in the chroma.
+fn parse_lch_function(
+    space: ColorSpace,
+    inner: &str,
+    lightness_max: f64,
+    chroma_reference: f64,
+) -> Option<CssColor> {
+    let arguments = split_modern(inner)?;
+    let &[lightness, chroma, hue] = arguments.components.as_slice() else {
+        return None;
+    };
+    Some(CssColor::new(
+        space,
+        [
+            parse_scaled(lightness, lightness_max)?.clamp(0.0, lightness_max),
+            parse_scaled(chroma, chroma_reference)?.max(0.0),
+            parse_hue(hue)?,
+        ],
+        arguments.alpha.unwrap_or(1.0),
+    ))
+}
+
+/// Parses the body of `color()`: a predefined space name, then three
+/// components where `100%` stands for `1`.
+fn parse_color_function(inner: &str) -> Option<CssColor> {
+    let arguments = split_modern(inner)?;
+    let &[name, red, green, blue] = arguments.components.as_slice() else {
+        return None;
+    };
+    let space = PREDEFINED_SPACES
+        .iter()
+        .find(|(candidate, _)| *candidate == name)
+        .map(|(_, space)| *space)?;
+    Some(CssColor::new(
+        space,
+        [
+            parse_scaled(red, 1.0)?,
+            parse_scaled(green, 1.0)?,
+            parse_scaled(blue, 1.0)?,
+        ],
+        arguments.alpha.unwrap_or(1.0),
+    ))
+}
+
+/// Parses a finite number.
+fn parse_number(text: &str) -> Option<f64> {
+    // Rust also reads `inf` and `nan`, which CSS does not.
+    if !text
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || matches!(byte, b'.' | b'-' | b'+' | b'e'))
+    {
+        return None;
+    }
+    text.parse::<f64>().ok().filter(|value| value.is_finite())
+}
+
+/// Parses a number, or a percentage of `reference`.
+fn parse_scaled(text: &str, reference: f64) -> Option<f64> {
+    match text.strip_suffix('%') {
+        Some(percent) => Some(parse_number(percent)? / 100.0 * reference),
+        None => parse_number(text),
+    }
+}
+
+/// Parses an alpha, a number or a percentage, clamped into `0..=1`.
+fn parse_unit_alpha(text: &str) -> Option<f64> {
+    Some(parse_scaled(text, 1.0)?.clamp(0.0, 1.0))
+}
+
+/// Parses a hue, a number of degrees or an angle, into degrees.
+fn parse_hue(text: &str) -> Option<f64> {
+    const UNITS: [(&str, f64); 4] = [
+        ("deg", 1.0),
+        ("grad", 0.9),
+        ("rad", 180.0 / PI),
+        ("turn", 360.0),
+    ];
+    for (unit, degrees) in UNITS {
+        if let Some(number) = text.strip_suffix(unit) {
+            // `grad` also ends in `rad`; the number before `rad` must be one.
+            if let Some(value) = parse_number(number) {
+                return Some(value * degrees);
+            }
+        }
+    }
+    parse_number(text)
+}
+
+/// Writes a number in its shortest exact form, with no negative zero.
+fn format_number(value: f64) -> String {
+    if value == 0.0 {
+        "0".to_owned()
+    } else {
+        format!("{value}")
+    }
+}
+
+// The conversions below follow the CSS Color 4 sample code
+// (https://drafts.csswg.org/css-color-4/#color-conversion-code), with the
+// matrices it publishes.
+
+/// A row-major 3×3 matrix.
+type Matrix = [[f64; 3]; 3];
+
+/// Multiplies a column vector by a matrix.
+fn multiply(matrix: &Matrix, vector: [f64; 3]) -> [f64; 3] {
+    let [x, y, z] = vector;
+    let rows = *matrix;
+    rows.map(|[a, b, c]| a * x + b * y + c * z)
+}
+
+/// The D50 reference white, from its four-digit chromaticity.
+const D50: [f64; 3] = [0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585];
+
+/// Bradford chromatic adaptation from D50 to D65.
+const D50_TO_D65: Matrix = [
+    [0.955473421488075, -0.02309845494876471, 0.06325924320057072],
+    [-0.0283697093338637, 1.0099953980813041, 0.021041441191917323],
+    [0.012314014864481998, -0.020507649298898964, 1.330365926242124],
+];
+
+/// CIE XYZ (D65) to linear-light sRGB.
+const XYZ_TO_LINEAR_SRGB: Matrix = [
+    [3.2409699419045226, -1.537383177570094, -0.4986107602930034],
+    [-0.9692436362808796, 1.8759675015077202, 0.04155505740717559],
+    [0.05563007969699366, -0.20397695888897652, 1.0569715142428786],
+];
+
+/// Linear-light Display P3 to CIE XYZ (D65).
+const P3_TO_XYZ: Matrix = [
+    [0.4865709486482162, 0.26566769316909306, 0.1982172852343625],
+    [0.2289745640697488, 0.6917385218365064, 0.079286914093745],
+    [0.0, 0.04511338185890264, 1.043944368900976],
+];
+
+/// Linear-light A98 RGB to CIE XYZ (D65).
+const A98_TO_XYZ: Matrix = [
+    [0.5766690429101305, 0.1855582379065463, 0.1882286462349947],
+    [0.29734497525053605, 0.6273635662554661, 0.07529145849399788],
+    [0.02703136138641234, 0.07068885253582723, 0.9913375368376388],
+];
+
+/// Linear-light ProPhoto RGB to CIE XYZ (D50).
+const PROPHOTO_TO_XYZ: Matrix = [
+    [0.7977666449006423, 0.13518129740053308, 0.0313477341283922],
+    [0.2880748288194013, 0.711835234241873, 0.00008993693872564],
+    [0.0, 0.0, 0.8251046025104602],
+];
+
+/// Linear-light Rec. 2020 to CIE XYZ (D65).
+const REC2020_TO_XYZ: Matrix = [
+    [0.6369580483012914, 0.14461690358620832, 0.1688809751641721],
+    [0.2627002120112671, 0.6779980715188708, 0.05930171646986196],
+    [0.0, 0.028072693049087428, 1.060985057710791],
+];
+
+/// Oklab to non-linear LMS.
+const OKLAB_TO_LMS: Matrix = [
+    [1.0, 0.3963377773761749, 0.2158037573099136],
+    [1.0, -0.1055613458156586, -0.0638541728258133],
+    [1.0, -0.0894841775298119, -1.2914855480194092],
+];
+
+/// Linear LMS to CIE XYZ (D65).
+const LMS_TO_XYZ: Matrix = [
+    [1.2268798758459243, -0.5578149944602171, 0.2813910456659647],
+    [-0.0405757452148008, 1.112286803280317, -0.0717110580655164],
+    [-0.0763729366746601, -0.4214933324022432, 1.5869240198367816],
+];
+
+/// CIE XYZ (D65) to gamma-encoded sRGB.
+fn xyz_d65_to_srgb(xyz: [f64; 3]) -> [f64; 3] {
+    multiply(&XYZ_TO_LINEAR_SRGB, xyz).map(srgb_encode)
+}
+
+/// Linear-light RGB in a D65 space to gamma-encoded sRGB, through the space's
+/// matrix to CIE XYZ.
+fn linear_to_srgb(to_xyz: &Matrix, linear: [f64; 3]) -> [f64; 3] {
+    xyz_d65_to_srgb(multiply(to_xyz, linear))
+}
+
+/// CIE XYZ (D50) to gamma-encoded sRGB.
+fn xyz_d50_to_srgb(xyz: [f64; 3]) -> [f64; 3] {
+    xyz_d65_to_srgb(multiply(&D50_TO_D65, xyz))
+}
+
+/// Applies a transfer function to the magnitude, keeping the sign, so
+/// extended-range components stay meaningful.
+fn signed(value: f64, curve: impl Fn(f64) -> f64) -> f64 {
+    curve(value.abs()).copysign(value)
+}
+
+/// The sRGB (and Display P3) transfer function, encoded to linear.
+fn srgb_decode(value: f64) -> f64 {
+    signed(value, |magnitude| {
+        if magnitude <= 0.04045 {
+            magnitude / 12.92
+        } else {
+            ((magnitude + 0.055) / 1.055).powf(2.4)
+        }
+    })
+}
+
+/// The sRGB transfer function, linear to encoded.
+fn srgb_encode(value: f64) -> f64 {
+    signed(value, |magnitude| {
+        if magnitude > 0.0031308 {
+            1.055 * magnitude.powf(1.0 / 2.4) - 0.055
+        } else {
+            12.92 * magnitude
+        }
+    })
+}
+
+/// The A98 RGB transfer function, encoded to linear.
+fn a98_decode(value: f64) -> f64 {
+    signed(value, |magnitude| magnitude.powf(563.0 / 256.0))
+}
+
+/// The ProPhoto RGB transfer function, encoded to linear.
+fn prophoto_decode(value: f64) -> f64 {
+    signed(value, |magnitude| {
+        if magnitude <= 16.0 / 512.0 {
+            magnitude / 16.0
+        } else {
+            magnitude.powf(1.8)
+        }
+    })
+}
+
+/// The Rec. 2020 transfer function, encoded to linear: the BT.1886 reference
+/// EOTF, a pure 2.4 gamma, as CSS Color 4 now defines it.
+fn rec2020_decode(value: f64) -> f64 {
+    signed(value, |magnitude| magnitude.powf(2.4))
+}
+
+/// CIE Lab to CIE XYZ, both against D50.
+fn lab_to_xyz_d50(lab: [f64; 3]) -> [f64; 3] {
+    const KAPPA: f64 = 24389.0 / 27.0;
+    const EPSILON: f64 = 216.0 / 24389.0;
+    let [lightness, a, b] = lab;
+    let f1 = (lightness + 16.0) / 116.0;
+    let f0 = a / 500.0 + f1;
+    let f2 = f1 - b / 200.0;
+    let from_f = |f: f64| {
+        let cube = f.powi(3);
+        if cube > EPSILON {
+            cube
+        } else {
+            (116.0 * f - 16.0) / KAPPA
+        }
+    };
+    let y = if lightness > KAPPA * EPSILON {
+        f1.powi(3)
+    } else {
+        lightness / KAPPA
+    };
+    let [white_x, white_y, white_z] = D50;
+    [from_f(f0) * white_x, y * white_y, from_f(f2) * white_z]
+}
+
+/// Oklab to CIE XYZ against D65.
+fn oklab_to_xyz_d65(oklab: [f64; 3]) -> [f64; 3] {
+    multiply(&LMS_TO_XYZ, multiply(&OKLAB_TO_LMS, oklab).map(|value| value.powi(3)))
+}
+
+/// A lightness, chroma, hue triple to lightness, a, b.
+fn polar_to_cartesian(lch: [f64; 3]) -> [f64; 3] {
+    let [lightness, chroma, hue] = lch;
+    let radians = hue.to_radians();
+    [lightness, chroma * radians.cos(), chroma * radians.sin()]
+}
+
+/// HSL to gamma-encoded sRGB, with saturation and lightness in `0..=1`.
+fn hsl_to_srgb(hue: f64, saturation: f64, lightness: f64) -> [f64; 3] {
+    let hue = hue.rem_euclid(360.0);
+    let amount = saturation * lightness.min(1.0 - lightness);
+    [0.0, 8.0, 4.0].map(|offset: f64| {
+        let k = (offset + hue / 30.0).rem_euclid(12.0);
+        lightness - amount * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)
+    })
+}
+
+/// HWB to gamma-encoded sRGB, with whiteness and blackness in `0..=1`.
+fn hwb_to_srgb(hue: f64, whiteness: f64, blackness: f64) -> [f64; 3] {
+    let total = whiteness + blackness;
+    if total >= 1.0 {
+        let gray = whiteness / total;
+        return [gray; 3];
+    }
+    hsl_to_srgb(hue, 1.0, 0.5).map(|value| value * (1.0 - total) + whiteness)
 }
