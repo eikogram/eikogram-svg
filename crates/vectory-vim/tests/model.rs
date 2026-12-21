@@ -105,14 +105,20 @@ fn white_space_collapses_as_css_normal_white_space() {
     )
     .expect("document converts");
     assert!(losses.is_empty(), "{losses:?}");
-    assert_eq!(contents(text_of(&drawing.shapes[0])), ["two spaces and a tab"]);
+    assert_eq!(
+        contents(text_of(&drawing.shapes[0])),
+        ["two spaces and a tab"]
+    );
     // Indentation between tspans is one space, and a space after a space is
     // dropped across the run boundary.
     let indented = text_of(&drawing.shapes[1]);
     assert_eq!(contents(indented), ["one ", "two"]);
     // Leading white space draws nothing, so the first tspan keeps the text's
     // position.
-    assert_eq!((indented.runs[0].x, indented.runs[0].y), (Some(1.0), Some(20.0)));
+    assert_eq!(
+        (indented.runs[0].x, indented.runs[0].y),
+        (Some(1.0), Some(20.0))
+    );
     assert_eq!(indented.runs[1].dx, 2.0);
 }
 
