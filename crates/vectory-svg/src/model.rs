@@ -3,6 +3,8 @@
 //! [`SvgDocument`] holds one [`SvgNode`] tree. Every node carries a typed
 //! [`SvgElementName`], an ordered attribute list of
 //! [`Attribute`] and [`AttributeValue`] pairs, child nodes, and its own text.
+//! `text` and `tspan` elements keep their character data as ordered
+//! [`TextRun`]s interleaved with their child elements.
 //! It is a model of SVG structure and geometry, not a generic XML DOM: element
 //! names and the geometry-bearing attributes are typed, and unknown elements
 //! are preserved as [`SvgElementName::Other`].
@@ -25,7 +27,7 @@ pub const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 
 /// An element name.
 ///
-/// The fifteen elements the model reasons about are named variants; anything
+/// The seventeen elements the model reasons about are named variants; anything
 /// else, including gradients, filters, animation elements, and foreign
 /// vocabulary, is [`SvgElementName::Other`] carrying its local name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -60,15 +62,19 @@ pub enum SvgElementName {
     Title,
     /// `desc`, the accessible description of its parent.
     Desc,
+    /// `text`, characters drawn as glyphs.
+    Text,
+    /// `tspan`, a positioned or styled span inside a `text` element.
+    Tspan,
     /// Any element outside the typed set, with its local name.
     Other(String),
 }
 
 impl SvgElementName {
     /// Every typed element name, in the order the enum declares them.
-    pub const TYPED: [&'static str; 15] = [
+    pub const TYPED: [&'static str; 17] = [
         "svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "defs",
-        "use", "symbol", "style", "title", "desc",
+        "use", "symbol", "style", "title", "desc", "text", "tspan",
     ];
 
     /// The names of the seven elements that draw a shape.
@@ -94,6 +100,8 @@ impl SvgElementName {
             "style" => Self::Style,
             "title" => Self::Title,
             "desc" => Self::Desc,
+            "text" => Self::Text,
+            "tspan" => Self::Tspan,
             other => Self::Other(other.to_string()),
         }
     }
@@ -116,6 +124,8 @@ impl SvgElementName {
             Self::Style => "style",
             Self::Title => "title",
             Self::Desc => "desc",
+            Self::Text => "text",
+            Self::Tspan => "tspan",
             Self::Other(name) => name,
         }
     }
@@ -138,6 +148,13 @@ impl SvgElementName {
                 | Self::Polyline
                 | Self::Polygon
         )
+    }
+
+    /// Returns `true` for `text` and `tspan`, the elements whose character data
+    /// is kept as ordered [`TextRun`]s and whose `x`, `y`, `dx`, and `dy` are
+    /// length lists.
+    pub fn is_text_content(&self) -> bool {
+        matches!(self, Self::Text | Self::Tspan)
     }
 }
 
@@ -452,6 +469,9 @@ pub enum AttributeValue {
     Text(String),
     /// A length with an optional unit.
     Length(Length),
+    /// A list of lengths, as `x`, `y`, `dx`, and `dy` hold on `text` and
+    /// `tspan`, where each entry positions one character.
+    LengthList(Vec<Length>),
     /// Path data, resolved to absolute coordinates.
     Path(Vec<PathCommand>),
     /// The coordinate list of a `polyline` or `polygon`.
@@ -499,6 +519,26 @@ impl AttributeValue {
         }
     }
 
+    /// Parses an attribute value on a given element.
+    ///
+    /// This is [`AttributeValue::parse`], except that `x`, `y`, `dx`, and `dy`
+    /// on `text` and `tspan` are lists of lengths, separated by whitespace
+    /// and/or a comma, and become [`AttributeValue::LengthList`].
+    pub fn parse_on(
+        element: &SvgElementName,
+        attribute: &Attribute,
+        text: &str,
+    ) -> Result<Self, SvgError> {
+        match attribute {
+            Attribute::X | Attribute::Y | Attribute::Dx | Attribute::Dy
+                if element.is_text_content() =>
+            {
+                Self::parse_length_list(attribute.clone(), text)
+            }
+            _ => Self::parse(attribute, text),
+        }
+    }
+
     /// Builds an uninterpreted value from text.
     pub fn text(text: &str) -> Self {
         if text.is_empty() {
@@ -516,6 +556,7 @@ impl AttributeValue {
             Self::Path(commands) => commands.is_empty(),
             Self::Points(points) => points.is_empty(),
             Self::TransformList(ops) => ops.is_empty(),
+            Self::LengthList(lengths) => lengths.is_empty(),
             Self::Length(_) | Self::ViewBox(_) => false,
         }
     }
@@ -544,6 +585,33 @@ impl AttributeValue {
                 value: text.to_string(),
                 offset,
             }),
+        }
+    }
+
+    /// Parses a list of lengths: `length (comma-wsp length)*`.
+    fn parse_length_list(attribute: Attribute, text: &str) -> Result<Self, SvgError> {
+        let bytes = text.as_bytes();
+        let mut position = number::skip_whitespace(bytes, 0);
+        if position == bytes.len() {
+            return Ok(Self::Empty);
+        }
+        let error = |offset| SvgError::Numeric {
+            attribute: attribute.clone(),
+            value: text.to_string(),
+            offset,
+        };
+        let mut lengths = Vec::new();
+        loop {
+            let (length, after) = number::length(bytes, position).map_err(|(_, at)| error(at))?;
+            lengths.push(length);
+            if number::skip_whitespace(bytes, after) == bytes.len() {
+                return Ok(Self::LengthList(lengths));
+            }
+            position = number::skip_separator(bytes, after);
+            if position == after || position == bytes.len() {
+                // Two lengths without a separator, or a trailing comma.
+                return Err(error(position));
+            }
         }
     }
 
@@ -639,6 +707,17 @@ impl fmt::Display for AttributeValue {
             Self::Empty => Ok(()),
             Self::Text(text) => f.write_str(text),
             Self::Length(length) => write!(f, "{length}"),
+            Self::LengthList(lengths) => {
+                let mut first = true;
+                for length in lengths {
+                    if !first {
+                        f.write_str(" ")?;
+                    }
+                    first = false;
+                    write!(f, "{length}")?;
+                }
+                Ok(())
+            }
             Self::Path(commands) => f.write_str(&crate::path::format_path_commands(commands)),
             Self::Points(points) => {
                 let mut first = true;
@@ -662,6 +741,21 @@ impl fmt::Display for AttributeValue {
     }
 }
 
+/// A run of character data inside a `text` or `tspan` element.
+///
+/// The text is kept as the source holds it after XML entity decoding,
+/// whitespace included: whitespace between and inside spans is part of what
+/// the element draws, so it is neither trimmed nor collapsed here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextRun {
+    /// How many of the element's child elements come before this run: `0`
+    /// for text before the first child, `children.len()` for text after the
+    /// last.
+    pub position: usize,
+    /// The characters of the run.
+    pub text: String,
+}
+
 /// One element of an SVG document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SvgNode {
@@ -679,8 +773,13 @@ pub struct SvgNode {
     /// The element's own text, with leading and trailing whitespace removed.
     ///
     /// XML whitespace-only text between elements is discarded, so indentation
-    /// never reaches the model.
+    /// never reaches the model. The parser leaves it `None` on `text` and
+    /// `tspan`, whose character data is in [`SvgNode::text_runs`].
     pub text: Option<String>,
+    /// The character data of a `text` or `tspan` element, in source order,
+    /// interleaved with [`SvgNode::children`] by [`TextRun::position`]. The
+    /// parser leaves it empty on every other element.
+    pub text_runs: Vec<TextRun>,
 }
 
 impl SvgNode {
@@ -692,6 +791,7 @@ impl SvgNode {
             namespaces: Vec::new(),
             children: Vec::new(),
             text: None,
+            text_runs: Vec::new(),
         }
     }
 
