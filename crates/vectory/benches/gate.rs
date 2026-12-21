@@ -31,6 +31,25 @@ pub struct Baseline {
     pub ratios: Vec<(&'static str, f64)>,
 }
 
+/// Checks that the bench binary was built from the checkout Cargo is running it
+/// for. `compiled` is the package directory baked in at build time; `running`
+/// is the `CARGO_MANIFEST_DIR` Cargo sets when it runs the bench (absent when
+/// the binary is run by hand). A binary reused from another checkout would time
+/// that checkout's library and read its files, so it is refused.
+///
+/// # Errors
+///
+/// Names both directories when they differ.
+pub fn same_checkout(compiled: &str, running: Option<&str>) -> Result<(), String> {
+    match running {
+        Some(running) if running != compiled => Err(format!(
+            "this bench binary was built from {compiled}, but Cargo is running it for \
+             {running}; build each checkout in its own target directory"
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// What a comparison concludes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {

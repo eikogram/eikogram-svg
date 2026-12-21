@@ -83,6 +83,10 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<ExitCode, String> {
+    gate::same_checkout(
+        env!("CARGO_MANIFEST_DIR"),
+        std::env::var("CARGO_MANIFEST_DIR").ok().as_deref(),
+    )?;
     let options = options()?;
     let corpus = load(&options.corpus)?;
     println!(

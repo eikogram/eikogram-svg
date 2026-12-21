@@ -6,7 +6,31 @@
 #[path = "../benches/gate.rs"]
 mod gate;
 
-use gate::{judge, parse_baseline, to_json, Baseline, Measurement, Verdict, STAGES};
+use gate::{judge, parse_baseline, same_checkout, to_json, Baseline, Measurement, Verdict, STAGES};
+
+/// The base, reference and head checkouts must each build their own bench
+/// binary. A shared CARGO_TARGET_DIR let Cargo reuse the reference tree's
+/// binary for the head, which then timed the reference library and looked
+/// for its files under the reference tree (perf job failure on #28).
+#[test]
+fn the_ci_job_builds_each_checkout_in_its_own_target_dir() {
+    let workflow = include_str!("../../../.github/workflows/perf.yml");
+    assert!(
+        !workflow.contains("CARGO_TARGET_DIR: ${{ github.workspace }}/target"),
+        "a job-wide target dir is shared by every checkout"
+    );
+}
+
+#[test]
+fn a_bench_binary_built_from_another_checkout_is_refused() {
+    let compiled = "/work/_temp/reference/crates/vectory";
+    let running = "/work/repo/crates/vectory";
+    let error = same_checkout(compiled, Some(running)).expect_err("another checkout");
+    assert!(error.contains(compiled) && error.contains(running));
+    assert_eq!(same_checkout(running, Some(running)), Ok(()));
+    // Run outside Cargo, there is nothing to compare with.
+    assert_eq!(same_checkout(running, None), Ok(()));
+}
 
 fn measurement(ratios: [f64; 4]) -> Vec<Measurement> {
     STAGES

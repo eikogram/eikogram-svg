@@ -25,9 +25,11 @@ jobs:
   bench:
     name: Performance regression gate
     runs-on: ubuntu-latest
+    # No shared CARGO_TARGET_DIR: each checkout (head, base, reference) builds
+    # into its own target directory. A shared one let Cargo hand the head step
+    # the bench binary built from another checkout.
     env:
       PERF_RUNNER: ubuntu-latest
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target
       FIXTURES: ${{ github.workspace }}/crates/vectory-svg/tests/fixtures
     defaults:
       run:
