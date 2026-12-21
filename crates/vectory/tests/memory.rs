@@ -9,6 +9,7 @@
 //! paste the printed JSON into `memory_baseline.json`.
 //! `MEMORY_INFLATE=<fixture>` multiplies that fixture's measured allocations
 //! by ten, to show that the gate fails.
+//! Fixtures are measured with LF line endings on every platform.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -229,9 +230,13 @@ fn measure_all() -> BTreeMap<String, Figures> {
     FIXTURES
         .iter()
         .map(|(name, text)| {
+            // Git checks the fixtures out with CRLF line endings on Windows,
+            // which gives the parser extra whitespace to allocate for. Measure
+            // the same LF text on every platform so one baseline fits all.
+            let text = text.replace("\r\n", "\n");
             // The first run warms lazily initialised statics.
-            let _warm = measure(text);
-            let mut figures = measure(text);
+            let _warm = measure(&text);
+            let mut figures = measure(&text);
             if inflate.as_deref() == Some(*name) {
                 figures.allocations *= 10;
             }
