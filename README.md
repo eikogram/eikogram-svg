@@ -170,29 +170,34 @@ pull request, and makes two comparisons:
    head to that measurement. Both runs carry the job's runner name, so this
    comparison is always enforced. Because both sides share one host, the mix
    of processors behind `ubuntu-latest` cannot skew the result.
-2. **Against `benches/baseline.json`.** This catches slow drift that no single
-   change crosses the threshold with. It is enforced once the file's `runner`
-   is `ubuntu-latest`. The file in the repository was measured on a developer
-   machine until the first refresh from CI.
+2. **Against the reference commit.** `benches/baseline.json` names a commit on
+   `main` in its `reference` field. The job measures that commit the same way
+   and holds the head to it. This catches drift across several changes that
+   each stay under the threshold, and it is enforced on the CI runner whatever
+   machine wrote the file's figures. If a baseline has no `reference`, the job
+   compares with the file's own figures instead, which are enforced only when
+   the file's `runner` is `ubuntu-latest`.
 
-**Refreshing the baseline.** Refresh it after an intended performance change,
-or when the CI runner image changes. The baseline must come from the runner type
-the gate runs on:
+The figures in `benches/baseline.json` are the reference commit measured on the
+machine named in `runner`. Local runs compare with them directly.
 
-1. Open the `perf` run for the commit on `main` you want as the new reference
-   (or start one with *Run workflow*). Download its `perf-measurement` artifact.
-2. Replace `benches/baseline.json` with the downloaded `perf-measurement.json`
-   and commit it. The file keeps the `runner` and `threshold` it was measured
-   with. To change the threshold, edit `threshold` in the same commit.
-
-On a machine of the same type as the CI runner, you can write the baseline
-directly:
+**Refreshing the baseline.** Refresh it after an intended performance change.
+The refresh moves the reference to a commit on `main` that already has the
+change. On a checkout of that commit, run:
 
 ```sh
-PERF_RUNNER=ubuntu-latest cargo bench -p vectory --bench pipeline -- --save-baseline
+cargo bench -p vectory --bench pipeline -- --save-baseline --reference "$(git rev-parse HEAD)"
 ```
 
-`--save-baseline` keeps the threshold from the existing file, and `--out FILE`
+Commit the rewritten `benches/baseline.json`. It records your machine as
+`runner`, and CI measures the new reference on its own runner. Use a full commit
+hash, and keep the reference on `main` so that squash merges do not remove it.
+If a later change to the library API stops the bench from compiling against the
+reference, move the reference forward. To change the threshold, edit
+`threshold` in the same commit.
+
+`--save-baseline` keeps the threshold and reference from the existing file
+unless `--reference` gives a new one, and `--out FILE`
 writes the same figures to a second file in either mode. Relative paths given to
 `--baseline`, `--out`, and `--corpus` are resolved from the repository root.
 

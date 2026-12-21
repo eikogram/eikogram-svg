@@ -20,11 +20,14 @@ pub struct Measurement {
 }
 
 /// A baseline file: the runner type it was measured on, the allowed slowdown
-/// as a fraction, and one ratio per stage.
+/// as a fraction, and one ratio per stage. `reference` is the commit the
+/// figures were measured from; CI measures that commit on its own runner, so
+/// the drift check is enforced whatever machine wrote the figures.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Baseline {
     pub threshold: f64,
     pub runner: String,
+    pub reference: Option<String>,
     pub ratios: Vec<(&'static str, f64)>,
 }
 
@@ -57,6 +60,7 @@ pub fn parse_baseline(text: &str) -> Result<Baseline, String> {
     Ok(Baseline {
         threshold,
         runner,
+        reference: string_after(text, "reference"),
         ratios,
     })
 }
@@ -87,9 +91,17 @@ fn string_after(text: &str, key: &str) -> Option<String> {
 }
 
 /// Writes a measurement in the baseline format.
-pub fn to_json(measurements: &[Measurement], runner: &str, threshold: f64) -> String {
+pub fn to_json(
+    measurements: &[Measurement],
+    runner: &str,
+    threshold: f64,
+    reference: Option<&str>,
+) -> String {
     let mut json = String::from("{\n");
     let _ = writeln!(json, "  \"runner\": \"{runner}\",");
+    if let Some(reference) = reference {
+        let _ = writeln!(json, "  \"reference\": \"{reference}\",");
+    }
     let _ = writeln!(json, "  \"threshold\": {threshold},");
     json.push_str("  \"unit\": \"median ratio of one corpus pass to the calibration workload\",\n");
     let ratios: Vec<String> = measurements

@@ -1,16 +1,17 @@
 name: perf
 
 # Runs the pipeline benchmarks (parse, serialize, from_svg, to_svg over the
-# committed fixture corpus) and fails when a stage is slower than its baseline
-# by more than the baseline's threshold. Two baselines are checked:
+# committed fixture corpus) and fails when a stage is slower than a baseline by
+# more than the threshold in benches/baseline.json. Every baseline the job
+# enforces is measured in this job, on this host, with this branch's bench
+# program and corpus, so the runner type always matches and the mix of
+# processor families behind ubuntu-latest cannot skew a comparison:
 #
-# 1. The base commit (the pull request's base, or the previous commit on main),
-#    measured in this job, on this host, with this branch's bench program and
-#    corpus. It always matches the runner, so this comparison always enforces,
-#    and a mix of processor families behind ubuntu-latest cannot skew it.
-# 2. The committed benches/baseline.json, which catches slow drift that no
-#    single change crosses the threshold with. It enforces once its "runner"
-#    equals PERF_RUNNER; refresh it from this job's artifact (see the README).
+# 1. The base commit (the pull request's base, or the previous commit on main)
+#    catches a regression in one change.
+# 2. The reference commit named by benches/baseline.json ("reference") catches
+#    drift across several changes that each stay under the threshold. Moving
+#    the reference is how the baseline is refreshed (see the README).
 on:
   push:
     branches: [main]
@@ -23,11 +24,11 @@ permissions:
 jobs:
   bench:
     name: Performance regression gate
-    # Keep this runner type and PERF_RUNNER in step with the baseline's "runner".
     runs-on: ubuntu-latest
     env:
       PERF_RUNNER: ubuntu-latest
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      FIXTURES: ${{ github.workspace }}/crates/vectory-svg/tests/fixtures
     defaults:
       run:
         shell: bash
@@ -36,34 +37,51 @@ jobs:
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
-      - name: Measure the base commit on this runner
+      - name: Measure the base and reference commits on this runner
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -euo pipefail
+          # Checks out a commit and gives it this branch's bench program, so
+          # both sides of a comparison share calibration and measurement code.
+          prepare() {
+            local tree="$RUNNER_TEMP/$1"
+            git worktree add --detach "$tree" "$2"
+            mkdir -p "$tree/crates/vectory/benches"
+            cp crates/vectory/benches/pipeline.rs crates/vectory/benches/gate.rs "$tree/crates/vectory/benches/"
+            if ! grep -q 'name = "pipeline"' "$tree/crates/vectory/Cargo.toml"; then
+              printf '\n[[bench]]\nname = "pipeline"\nharness = false\n' >> "$tree/crates/vectory/Cargo.toml"
+            fi
+          }
           if [ -z "${BASE:-}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
             BASE=$(git rev-parse HEAD^)
           fi
           echo "base commit: $BASE"
-          base="$RUNNER_TEMP/base"
-          git worktree add --detach "$base" "$BASE"
-          # Time the base library with this branch's bench program, so both
-          # sides use the same calibration and measurement code.
-          mkdir -p "$base/crates/vectory/benches"
-          cp crates/vectory/benches/pipeline.rs crates/vectory/benches/gate.rs "$base/crates/vectory/benches/"
-          if ! grep -q 'name = "pipeline"' "$base/crates/vectory/Cargo.toml"; then
-            printf '\n[[bench]]\nname = "pipeline"\nharness = false\n' >> "$base/crates/vectory/Cargo.toml"
-          fi
+          prepare base "$BASE"
           # Start from the committed file so the threshold carries over.
           cp benches/baseline.json perf-base.json
-          cargo bench --manifest-path "$base/Cargo.toml" -p vectory --bench pipeline -- \
-            --save-baseline --baseline "$GITHUB_WORKSPACE/perf-base.json" \
-            --corpus "$GITHUB_WORKSPACE/crates/vectory-svg/tests/fixtures"
+          cargo bench --manifest-path "$RUNNER_TEMP/base/Cargo.toml" -p vectory --bench pipeline -- \
+            --save-baseline --baseline "$GITHUB_WORKSPACE/perf-base.json" --corpus "$FIXTURES"
+          REFERENCE=$(sed -n 's/.*"reference": *"\([0-9a-f]*\)".*/\1/p' benches/baseline.json)
+          if [ -n "$REFERENCE" ]; then
+            echo "reference commit: $REFERENCE"
+            prepare reference "$REFERENCE"
+            cp benches/baseline.json perf-reference.json
+            cargo bench --manifest-path "$RUNNER_TEMP/reference/Cargo.toml" -p vectory --bench pipeline -- \
+              --save-baseline --baseline "$GITHUB_WORKSPACE/perf-reference.json" --corpus "$FIXTURES"
+          fi
       - name: Compare with the base commit
         run: cargo bench -p vectory --bench pipeline -- --baseline perf-base.json --out perf-measurement.json
-      - name: Compare with the committed baseline
+      - name: Compare with the reference commit
         if: always()
-        run: cargo bench -p vectory --bench pipeline
+        run: |
+          if [ -f perf-reference.json ]; then
+            cargo bench -p vectory --bench pipeline -- --baseline perf-reference.json
+          else
+            # No reference commit: the committed figures must come from this
+            # runner type to be enforced.
+            cargo bench -p vectory --bench pipeline
+          fi
       - name: Upload the measurement
         if: always()
         uses: actions/upload-artifact@v4

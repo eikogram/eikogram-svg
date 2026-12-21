@@ -63,6 +63,7 @@ struct Options {
     out: Option<PathBuf>,
     runner: String,
     corpus: PathBuf,
+    reference: Option<String>,
 }
 
 struct Corpus {
@@ -101,7 +102,19 @@ fn run() -> Result<ExitCode, String> {
     let threshold = existing
         .as_ref()
         .map_or(DEFAULT_THRESHOLD, |baseline| baseline.threshold);
-    let json = gate::to_json(&measurements, &options.runner, threshold);
+    // A fresh `--reference` wins; otherwise the existing file's is kept.
+    let reference = options.reference.clone().or_else(|| {
+        existing
+            .as_ref()
+            .ok()
+            .and_then(|baseline| baseline.reference.clone())
+    });
+    let json = gate::to_json(
+        &measurements,
+        &options.runner,
+        threshold,
+        reference.as_deref(),
+    );
     if let Some(out) = &options.out {
         write(out, &json)?;
     }
@@ -141,6 +154,7 @@ fn options() -> Result<Options, String> {
         out: None,
         runner: std::env::var("PERF_RUNNER").unwrap_or_else(|_| "local".to_owned()),
         corpus: PathBuf::from(CORPUS),
+        reference: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -152,10 +166,12 @@ fn options() -> Result<Options, String> {
             "--out" => options.out = Some(rooted(&value(&mut args, &arg)?)),
             "--runner" => options.runner = value(&mut args, &arg)?,
             "--corpus" => options.corpus = rooted(&value(&mut args, &arg)?),
+            "--reference" => options.reference = Some(value(&mut args, &arg)?),
             other => {
                 return Err(format!(
                     "unknown argument `{other}`; expected --save-baseline, \
-                     --baseline FILE, --out FILE, --runner NAME or --corpus DIR"
+                     --baseline FILE, --out FILE, --runner NAME, --corpus DIR \
+                     or --reference COMMIT"
                 ))
             }
         }

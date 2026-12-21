@@ -24,6 +24,7 @@ fn baseline(runner: &str) -> Baseline {
     Baseline {
         threshold: 0.25,
         runner: runner.to_owned(),
+        reference: None,
         ratios: STAGES.into_iter().zip([0.28, 0.27, 0.13, 0.05]).collect(),
     }
 }
@@ -57,7 +58,7 @@ fn a_baseline_from_another_runner_type_is_reported_but_not_enforced() {
 #[test]
 fn a_written_measurement_reads_back_as_a_baseline() {
     let figures = measurement([0.285691, 0.276085, 0.132271, 0.053302]);
-    let read = parse_baseline(&to_json(&figures, "ubuntu-latest", 0.3)).expect("baseline");
+    let read = parse_baseline(&to_json(&figures, "ubuntu-latest", 0.3, None)).expect("baseline");
     assert_eq!(read.runner, "ubuntu-latest");
     assert_eq!(read.threshold, 0.3);
     let ratios: Vec<f64> = read.ratios.iter().map(|(_, r)| *r).collect();
@@ -94,4 +95,49 @@ fn the_ci_job_enforces_against_a_base_measured_on_its_own_runner() {
     let base = baseline("ubuntu-latest");
     let slowed = measurement([0.42, 0.27, 0.13, 0.05]);
     assert_eq!(judge(&slowed, &base, "ubuntu-latest").0, Verdict::Regressed);
+}
+
+/// The drift check against the committed baseline has to be enforced in CI,
+/// not merely reported. Either the committed figures come from the CI runner
+/// type, or the baseline names a reference commit that the job measures on
+/// its own runner and holds the head to.
+#[test]
+fn the_committed_baseline_is_enforced_on_the_ci_runner() {
+    let workflow = include_str!("../../../.github/workflows/perf.yml");
+    let committed = parse_baseline(include_str!("../../../benches/baseline.json"))
+        .expect("benches/baseline.json");
+    if committed.runner == "ubuntu-latest" {
+        return;
+    }
+    let reference = committed
+        .reference
+        .as_deref()
+        .expect("a baseline from another runner type must name a reference commit");
+    assert_eq!(reference.len(), 40, "the reference is a full commit hash");
+    assert!(reference.chars().all(|c| c.is_ascii_hexdigit()));
+    // The job reads the reference from the committed file, measures it on its
+    // runner, and compares the head with that measurement.
+    assert!(workflow.contains("benches/baseline.json"));
+    assert!(
+        workflow.contains("--save-baseline --baseline \"$GITHUB_WORKSPACE/perf-reference.json\"")
+    );
+    assert!(workflow.contains("--baseline perf-reference.json"));
+}
+
+#[test]
+fn the_reference_commit_survives_a_baseline_round_trip() {
+    let text = r#"{ "runner": "x", "reference": "9c3fd234ba341866f4801fec7f2c5536394769e5", "threshold": 0.25,
+        "ratios": { "parse": 1, "serialize": 1, "from_svg": 1, "to_svg": 1 } }"#;
+    let read = parse_baseline(text).expect("baseline");
+    let reference = read.reference.clone();
+    assert_eq!(
+        reference.as_deref(),
+        Some("9c3fd234ba341866f4801fec7f2c5536394769e5")
+    );
+    let figures = measurement([1.0, 1.0, 1.0, 1.0]);
+    let written = to_json(&figures, "y", 0.25, reference.as_deref());
+    assert_eq!(
+        parse_baseline(&written).expect("rewritten").reference,
+        reference
+    );
 }
