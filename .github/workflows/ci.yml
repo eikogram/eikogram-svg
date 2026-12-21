@@ -77,7 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       # Keep this version equal to rust-version in the workspace Cargo.toml.
-      - uses: dtolnay/rust-toolchain@1.85
+      - uses: dtolnay/rust-toolchain@1.88
       - run: cargo check --workspace
 
   wasm:

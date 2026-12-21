@@ -19,7 +19,7 @@ license = "BSD-3-Clause"
 repository = "https://github.com/eikogram/eikogram-svg-rs"
 homepage = "https://github.com/eikogram/eikogram-svg-rs"
 readme = "README.md"
-rust-version = "1.85"
+rust-version = "1.88"
 
 [profile.release]
 opt-level = 3
