@@ -10,3 +10,8 @@ repository.workspace = true
 [dependencies]
 vectory-svg = { path = "../vectory-svg", version = "0.1.0" }
 vectory-vim = { path = "../vectory-vim", version = "0.1.0" }
+
+# The performance regression gate: see benches/pipeline.rs and the README.
+[[bench]]
+name = "pipeline"
+harness = false

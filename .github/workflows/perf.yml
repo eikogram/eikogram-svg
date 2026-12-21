@@ -1,0 +1,35 @@
+name: perf
+
+# Runs the pipeline benchmarks (parse, serialize, from_svg, to_svg over the
+# committed fixture corpus) and fails when a stage is slower than
+# benches/baseline.json by more than the baseline's threshold. The gate is
+# enforced only when the baseline was measured on the runner type named in
+# PERF_RUNNER; refresh it from this job's artifact (see the README).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Performance regression gate
+    # Keep this runner type and PERF_RUNNER in step with the baseline's "runner".
+    runs-on: ubuntu-latest
+    env:
+      PERF_RUNNER: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run the benchmarks and compare with the baseline
+        run: cargo bench -p vectory --bench pipeline -- --out perf-measurement.json
+      - name: Upload the measurement
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-measurement
+          path: perf-measurement.json
+          if-no-files-found: ignore

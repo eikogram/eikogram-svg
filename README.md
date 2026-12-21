@@ -141,6 +141,47 @@ and no library code path panics: `unwrap`, `expect`, `panic`, and `unreachable`
 are denied at the crate root. Every public item is documented, and `missing_docs`
 is denied.
 
+## Benchmarks and the performance gate
+
+`crates/vectory/benches/pipeline.rs` times four stages, each as one pass over
+every fixture in `crates/vectory-svg/tests/fixtures`: `parse`, `serialize`,
+`from_svg`, and `to_svg`. Each stage sample is taken between two samples of a
+fixed calibration workload. The figure recorded is the median of stage time
+divided by calibration time, so that a slower or busier machine does not look
+like a regression. Absolute nanoseconds are printed for information only.
+
+```sh
+cargo bench -p vectory --bench pipeline                     # compare with benches/baseline.json
+cargo bench -p vectory --bench pipeline -- --out FILE       # also write this run's figures
+```
+
+The `perf` workflow runs the comparison on `ubuntu-latest` for every push to
+`main` and every pull request. It fails when any stage is slower than the
+baseline by more than the baseline's `threshold` (`0.25`, so 25%). The gate is
+enforced only when the baseline's `runner` matches the job's `PERF_RUNNER`.
+Ratios still shift between processor families, so a baseline from another
+machine is reported but does not fail the job.
+
+**Refreshing the baseline.** Refresh it after an intended performance change,
+or when the CI runner image changes. The baseline must come from the runner type
+the gate runs on:
+
+1. Open the `perf` run for the commit on `main` you want as the new reference
+   (or start one with *Run workflow*). Download its `perf-measurement` artifact.
+2. Replace `benches/baseline.json` with the downloaded `perf-measurement.json`
+   and commit it. The file keeps the `runner` and `threshold` it was measured
+   with. To change the threshold, edit `threshold` in the same commit.
+
+On a machine of the same type as the CI runner, you can write the baseline
+directly:
+
+```sh
+PERF_RUNNER=ubuntu-latest cargo bench -p vectory --bench pipeline -- --save-baseline
+```
+
+`--save-baseline` keeps the threshold from the existing file. Relative paths
+given to `--baseline` and `--out` are resolved from the repository root.
+
 ## Fuzzing
 
 The `fuzz/` directory is a separate crate, excluded from the workspace, with
