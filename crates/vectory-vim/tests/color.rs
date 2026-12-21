@@ -186,6 +186,12 @@ fn css_color_4_forms_parse_in_their_space_and_reemit_canonically() {
             ColorSpace::Hsl,
             "hsl(180 40% 60% / 0.5)",
         ),
+        ("hsl(0 57% 29%)", ColorSpace::Hsl, "hsl(0 57% 29%)"),
+        ("hwb(30 29% 58%)", ColorSpace::Hwb, "hwb(30 29% 58%)"),
+        ("lab(57% 37% -29%)", ColorSpace::Lab, "lab(57 46.25 -36.25)"),
+        ("lch(29% 33% 10)", ColorSpace::Lch, "lch(29 49.5 10)"),
+        ("lab(5E1 0 0)", ColorSpace::Lab, "lab(50 0 0)"),
+        ("color(srgb 1E-1 0 0)", ColorSpace::Srgb, "color(srgb 0.1 0 0)"),
         ("hwb(30 20% 10%)", ColorSpace::Hwb, "hwb(30 20% 10%)"),
         (
             "hwb(30 20% 10% / 0.25)",
@@ -272,6 +278,39 @@ fn css_color_4_forms_parse_in_their_space_and_reemit_canonically() {
         assert_eq!(color.to_string(), canonical, "`{text}`");
         // The canonical text is a fixed point: it reads back to the same color.
         assert_eq!(parse_css_color(canonical), Some(color), "`{canonical}`");
+    }
+}
+
+#[test]
+fn percentages_reemit_as_a_stable_fixed_point() {
+    // Every whole percentage of every reference, and of the alpha, writes text
+    // that reads back to the same color and writes the same text again.
+    for percent in 0..=100 {
+        for template in [
+            "hsl(0 P% P% / P%)",
+            "hwb(0 P% P%)",
+            "lab(P% P% -P%)",
+            "lch(P% P% 0)",
+            "oklab(P% P% -P%)",
+            "oklch(P% P% 0)",
+            "color(rec2020 P% P% P%)",
+        ] {
+            let text = template.replace('P', &percent.to_string());
+            let color = parse_css_color(&text).unwrap_or_else(|| panic!("`{text}` should parse"));
+            let canonical = color.to_css();
+            assert_eq!(parse_css_color(&canonical), Some(color), "`{text}`");
+            assert_eq!(
+                parse_css_color(&canonical).map(|again| again.to_css()),
+                Some(canonical.clone()),
+                "`{text}`"
+            );
+        }
+        // Percentages of 100 are written as the whole number itself.
+        let hsl = format!("hsl(0 {percent}% {percent}%)");
+        assert_eq!(
+            parse_css_color(&hsl).map(|color| color.to_css()),
+            Some(hsl.clone())
+        );
     }
 }
 

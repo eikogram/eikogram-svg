@@ -777,7 +777,9 @@ fn parse_number(text: &str) -> Option<f64> {
 /// Parses a number, or a percentage of `reference`.
 fn parse_scaled(text: &str, reference: f64) -> Option<f64> {
     match text.strip_suffix('%') {
-        Some(percent) => Some(parse_number(percent)? / 100.0 * reference),
+        // Multiplying before dividing keeps whole percentages exact: 57% of
+        // 100 is 57, where 0.57 * 100 would be 56.99999999999999.
+        Some(percent) => Some(parse_number(percent)? * reference / 100.0),
         None => parse_number(text),
     }
 }
