@@ -1,4 +1,4 @@
-use vectory_svg::{Attribute, AttributeValue, SvgDocument};
+use vectory_svg::{Attribute, AttributeValue, SvgDocument, SvgElementName};
 
 #[test]
 fn readme_documents_foreign_attribute_round_trips() {
@@ -16,6 +16,41 @@ fn readme_documents_foreign_attribute_round_trips() {
     for term in ["qualified names", "namespace bindings", "parse/serialize"] {
         assert!(paragraph.contains(term), "README omits {term}: {paragraph}");
     }
+}
+
+fn readme_paragraph(opening: &str) -> String {
+    include_str!("../../../README.md")
+        .split("\n\n")
+        .map(|paragraph| paragraph.split_whitespace().collect::<Vec<_>>().join(" "))
+        .find(|paragraph| paragraph.starts_with(opening))
+        .unwrap_or_else(|| panic!("README has a paragraph starting {opening}"))
+}
+
+#[test]
+fn readme_lists_every_typed_element() {
+    let paragraph = readme_paragraph("**Elements.**");
+    let count = ["Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen", "Twenty"]
+        .get(SvgElementName::TYPED.len().wrapping_sub(15))
+        .expect("a count word for the typed set");
+    assert!(
+        paragraph.contains(&format!("{count} names are typed")),
+        "README miscounts the typed elements: {paragraph}"
+    );
+    for name in SvgElementName::TYPED {
+        assert!(
+            paragraph.contains(&format!("`{name}`")),
+            "README omits `{name}`: {paragraph}"
+        );
+    }
+}
+
+#[test]
+fn readme_says_text_positions_are_length_lists() {
+    let paragraph = readme_paragraph("**Geometry attributes**");
+    assert!(
+        paragraph.contains("length lists on `text` and `tspan`"),
+        "README does not say x, y, dx and dy are length lists on text and tspan: {paragraph}"
+    );
 }
 
 #[test]

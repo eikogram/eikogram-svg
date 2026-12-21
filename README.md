@@ -14,10 +14,12 @@ A typed document model, the path-data grammar, the transform grammar, and a
 canonical serializer. Structure and geometry only: paint, CSS, and drawing
 semantics belong to the VIM.
 
-**Elements.** Fifteen names are typed — `svg`, `g`, `path`, `rect`, `circle`,
+**Elements.** Seventeen names are typed — `svg`, `g`, `path`, `rect`, `circle`,
 `ellipse`, `line`, `polyline`, `polygon`, `defs`, `use`, `symbol`, `style`,
-`title`, `desc` — and every other element is kept as `Other(name)`, so unknown
-content survives a parse/serialize cycle.
+`title`, `desc`, `text`, `tspan` — and every other element is kept as
+`Other(name)`, so unknown content survives a parse/serialize cycle. `text` and
+`tspan` keep their mixed content as ordered text runs between their child
+elements.
 
 Attributes in a foreign namespace, such as editor metadata from Inkscape or
 Illustrator, keep their qualified names, values, and namespace bindings through
@@ -27,8 +29,10 @@ parser assigns it a different prefix while preserving the namespace URI.
 
 **Geometry attributes** are typed when a document is read: `d`, `points`,
 `viewBox`, `transform`, and the length-valued `x`, `y`, `dx`, `dy`, `width`,
-`height`, `cx`, `cy`, `r`, `rx`, `ry`, `x1`, `y1`, `x2`, `y2`. A malformed value
-is a parse error naming the attribute and the byte offset inside it.
+`height`, `cx`, `cy`, `r`, `rx`, `ry`, `x1`, `y1`, `x2`, `y2`. `x`, `y`, `dx`,
+and `dy` are single lengths on most elements and length lists on `text` and
+`tspan`. A malformed value is a parse error naming the attribute and the byte
+offset inside it.
 
 **Path data.** The complete SVG 1.1 section 8.3 and SVG 2 section 9.5 grammar:
 
