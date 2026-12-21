@@ -6,6 +6,12 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+readme = "../../README.md"
+rust-version.workspace = true
+documentation = "https://docs.rs/claricle-svg"
+keywords = ["svg", "claricle", "transform", "serializer", "graphics"]
+categories = ["graphics", "parser-implementations"]
 
 [dependencies]
 vectory-svg = { path = "../vectory-svg", version = "0.1.0" }

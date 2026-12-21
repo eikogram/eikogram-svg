@@ -6,6 +6,12 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+readme = "../../README.md"
+rust-version.workspace = true
+documentation = "https://docs.rs/vectory-vim"
+keywords = ["svg", "vector", "image-model", "coverage", "graphics"]
+categories = ["graphics", "data-structures"]
 
 [features]
 serde = ["dep:serde", "vectory-svg/serde"]
