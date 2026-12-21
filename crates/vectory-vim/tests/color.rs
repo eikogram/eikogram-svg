@@ -315,6 +315,72 @@ fn percentages_reemit_as_a_stable_fixed_point() {
 }
 
 #[test]
+fn non_whole_percentages_of_100_reemit_exactly() {
+    // Saturation, lightness, whiteness, blackness and lab/lch lightness are
+    // percentages of 100: the number written is the number stored, with or
+    // without the `%`.
+    let cases = [
+        ("hsl(0 59.3065518 50)", "hsl(0 59.3065518% 50%)"),
+        ("hsl(0 59.3065518% 50%)", "hsl(0 59.3065518% 50%)"),
+        ("hsl(0 90.85955031% 12.3456789012345%)", "hsl(0 90.85955031% 12.3456789012345%)"),
+        ("hsla(0, 90.85955031%, 33.3%)", "hsl(0 90.85955031% 33.3%)"),
+        ("hwb(0 29.0000001% 58.123456789%)", "hwb(0 29.0000001% 58.123456789%)"),
+        ("hwb(0 29.0000001 58.123456789)", "hwb(0 29.0000001% 58.123456789%)"),
+        ("lab(59.3065518% 0 0)", "lab(59.3065518 0 0)"),
+        ("lch(90.85955031% 10 20)", "lch(90.85955031 10 20)"),
+    ];
+    for (text, canonical) in cases {
+        let color = parse_css_color(text).unwrap_or_else(|| panic!("`{text}` should parse"));
+        assert_eq!(color.to_css(), canonical, "`{text}`");
+        assert_eq!(parse_css_color(canonical), Some(color), "`{canonical}`");
+    }
+    // A sweep of values with many decimals, written both ways.
+    let mut value = 0.123_456_789_012_3_f64;
+    for _ in 0..2000 {
+        value = (value * 7.389_056_098_930_65 + 0.618_033_988_749_894_8) % 100.0;
+        for text in [
+            format!("hsl(0 {value} {value})"),
+            format!("hsl(0 {value}% {value}%)"),
+            format!("hwb(0 {value}% {value})"),
+            format!("lab({value}% 0 0)"),
+            format!("lch({value} 0 0)"),
+        ] {
+            let color = parse_css_color(&text).unwrap_or_else(|| panic!("`{text}` should parse"));
+            let canonical = color.to_css();
+            assert_eq!(parse_css_color(&canonical), Some(color), "`{text}` -> `{canonical}`");
+            assert!(canonical.contains(&value.to_string()), "`{text}` -> `{canonical}`");
+        }
+    }
+}
+
+#[test]
+fn values_that_overflow_when_scaled_are_rejected() {
+    // Each of these is finite as written, and infinite once scaled to its
+    // reference or to degrees; an infinite component has no canonical text.
+    for text in [
+        "lab(50 1e307% 0)",
+        "lab(50 0 -1e307%)",
+        "lch(50 1e307% 0)",
+        "oklch(0.5 0.1 1e307turn)",
+        "hsl(1e307turn 50% 50%)",
+        "hwb(1.7e308rad 0% 0%)",
+    ] {
+        assert!(
+            parse_css_color(text).is_none(),
+            "`{text}` should not parse, but gave {:?}",
+            parse_css_color(text)
+        );
+    }
+    // The largest values that stay finite still parse, and their text reads
+    // back.
+    for text in ["lab(50 1e305% 0)", "oklch(0.5 0.1 1e305turn)", "hsl(1e308 50% 50%)"] {
+        let color = parse_css_color(text).unwrap_or_else(|| panic!("`{text}` should parse"));
+        assert!(color.components.iter().all(|value| value.is_finite()), "`{text}`");
+        assert_eq!(parse_css_color(&color.to_css()), Some(color), "`{text}`");
+    }
+}
+
+#[test]
 fn components_and_alpha_are_kept_in_the_source_space() {
     assert_eq!(
         parse_css_color("lch(50 75 0.5turn / 0.5)"),

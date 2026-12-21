@@ -603,7 +603,8 @@ impl fmt::Display for CssColor {
 /// Lightness is clamped to its range and chroma to zero and above, as CSS
 /// requires at parse time; `hsl()` and `hwb()` percentages are clamped to
 /// `0..=100`. The `none` keyword, `var()`, relative colors and malformed input
-/// return `None`.
+/// return `None`, and so does a percentage or angle whose value overflows once
+/// scaled.
 pub fn parse_css_color(text: &str) -> Option<CssColor> {
     if let Some(color) = parse_color(text) {
         return Some(CssColor::from(color));
@@ -774,14 +775,23 @@ fn parse_number(text: &str) -> Option<f64> {
     text.parse::<f64>().ok().filter(|value| value.is_finite())
 }
 
-/// Parses a number, or a percentage of `reference`.
+/// Parses a number, or a percentage of `reference`, rejecting a percentage
+/// whose scaled value overflows.
 fn parse_scaled(text: &str, reference: f64) -> Option<f64> {
-    match text.strip_suffix('%') {
+    let Some(percent) = text.strip_suffix('%') else {
+        return parse_number(text);
+    };
+    let value = parse_number(percent)?;
+    let scaled = if reference == 100.0 {
+        // A percentage of 100 is the number itself; scaling it by 100 and back
+        // would not be the identity, and `to_css` writes these with a `%`.
+        value
+    } else {
         // Multiplying before dividing keeps whole percentages exact: 57% of
-        // 100 is 57, where 0.57 * 100 would be 56.99999999999999.
-        Some(percent) => Some(parse_number(percent)? * reference / 100.0),
-        None => parse_number(text),
-    }
+        // 125 is 71.25.
+        value * reference / 100.0
+    };
+    Some(scaled).filter(|scaled| scaled.is_finite())
 }
 
 /// Parses an alpha, a number or a percentage, clamped into `0..=1`.
@@ -801,7 +811,8 @@ fn parse_hue(text: &str) -> Option<f64> {
         if let Some(number) = text.strip_suffix(unit) {
             // `grad` also ends in `rad`; the number before `rad` must be one.
             if let Some(value) = parse_number(number) {
-                return Some(value * degrees);
+                // A huge angle overflows to infinity, which has no hue.
+                return Some(value * degrees).filter(|hue| hue.is_finite());
             }
         }
     }
