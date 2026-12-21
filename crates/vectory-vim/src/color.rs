@@ -750,33 +750,48 @@ impl fmt::Display for CssColor {
 ///
 /// `hsl()` and `hsla()` (both syntaxes), `hwb()`, `lab()`, `lch()`, `oklab()`,
 /// `oklch()`, and `color()` with the predefined spaces parse in the space they
-/// name. Every other form [`parse_color`] accepts parses to the same color, in
-/// [`ColorSpace::Rgb`]; so does an `hsl()` or `hwb()` that only [`parse_color`]
-/// reads, such as one with a `none` component.
+/// name, and only by the rules here: input they reject is rejected, even when
+/// [`parse_color`] would read it. Every other form [`parse_color`] accepts
+/// (hex, named colors, `transparent`, `rgb()` and `rgba()`) parses to the same
+/// color, in [`ColorSpace::Rgb`].
 ///
 /// Lightness is clamped to its range and chroma to zero and above, as CSS
 /// requires at parse time; `hsl()` and `hwb()` percentages are clamped to
-/// `0..=100`. `var()`, relative colors and malformed input return `None`, and
-/// so does a percentage or angle whose value overflows once scaled.
+/// `0..=100`. The `none` keyword, `var()`, relative colors and malformed input
+/// return `None`, and so does a percentage or angle whose value overflows once
+/// scaled.
 pub fn parse_css_color(text: &str) -> Option<CssColor> {
-    parse_css_color_4(text).or_else(|| parse_color(text).map(CssColor::from))
+    match parse_css_color_4(text) {
+        Some(answer) => answer,
+        None => parse_color(text).map(CssColor::from),
+    }
 }
 
 /// Parses the CSS Color 4 functions that keep their source space.
-fn parse_css_color_4(text: &str) -> Option<CssColor> {
+///
+/// The outer `None` means the text is not one of those functions; the inner
+/// one means it is, and is malformed.
+fn parse_css_color_4(text: &str) -> Option<Option<CssColor>> {
+    const FUNCTIONS: [&str; 8] = [
+        "hsl", "hsla", "hwb", "lab", "oklab", "lch", "oklch", "color",
+    ];
     let lower = text.trim().to_ascii_lowercase();
     let (name, rest) = lower.split_once('(')?;
-    let inner = rest.strip_suffix(')')?.trim();
-    match name {
+    if !FUNCTIONS.contains(&name) {
+        return None;
+    }
+    let Some(inner) = rest.strip_suffix(')').map(str::trim) else {
+        return Some(None);
+    };
+    Some(match name {
         "hsl" | "hsla" => parse_hue_function(ColorSpace::Hsl, inner),
         "hwb" => parse_hue_function(ColorSpace::Hwb, inner),
         "lab" => parse_lab_function(ColorSpace::Lab, inner, 100.0, 125.0),
         "oklab" => parse_lab_function(ColorSpace::Oklab, inner, 1.0, 0.4),
         "lch" => parse_lch_function(ColorSpace::Lch, inner, 100.0, 150.0),
         "oklch" => parse_lch_function(ColorSpace::Oklch, inner, 1.0, 0.4),
-        "color" => parse_color_function(inner),
-        _ => None,
-    }
+        _ => parse_color_function(inner),
+    })
 }
 
 /// The components and optional alpha of a function body.

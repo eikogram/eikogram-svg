@@ -532,11 +532,10 @@ fn hsl_and_hwb_keep_their_space_and_agree_with_parse_color() {
     // The comma syntax takes only percentages, in both parsers.
     assert_eq!(parse_color("hsl(0, 100, 50)"), None);
     assert_eq!(parse_css_color("hsl(0, 100, 50)"), None);
-    // A `none` hue is read by `parse_color` only, so it arrives as sRGB.
-    assert_eq!(
-        parse_css_color("hsl(none 100% 50%)"),
-        Some(CssColor::from(rgb(255, 0, 0)))
-    );
+    // `parse_css_color` answers for `hsl()` itself and does not fall back to
+    // `parse_color`, which reads a `none` hue.
+    assert_eq!(parse_color("hsl(none 100% 50%)"), Some(rgb(255, 0, 0)));
+    assert_eq!(parse_css_color("hsl(none 100% 50%)"), None);
 }
 
 #[test]
