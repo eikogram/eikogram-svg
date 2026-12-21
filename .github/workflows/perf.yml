@@ -91,3 +91,24 @@ jobs:
           name: perf-measurement
           path: perf-measurement.json
           if-no-files-found: ignore
+
+  # Peak heap and allocation count per fixture, from a counting allocator. Both
+  # are deterministic, so they are compared with the committed
+  # benches/memory-baseline.json directly; no second measurement is needed.
+  # A fixture fails when either figure is more than the file's threshold above
+  # the baseline. Refresh the file with `--save-baseline` (see the README).
+  memory:
+    name: Memory regression gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compare peak memory with the baseline
+        run: cargo run --release -p vectory --example memory -- --check --out memory-measurement.json
+      - name: Upload the measurement
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: memory-measurement
+          path: memory-measurement.json
+          if-no-files-found: ignore

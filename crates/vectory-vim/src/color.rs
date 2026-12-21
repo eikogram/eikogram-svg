@@ -458,10 +458,11 @@ fn parse_hex(hex: &str) -> Option<Color> {
     let components: Vec<u8> = match nibbles.len() {
         3 | 4 => nibbles.iter().map(|nibble| nibble * 16 + nibble).collect(),
         6 | 8 => nibbles
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|[high, low]| high * 16 + low)
+            .chunks_exact(2)
+            .filter_map(|pair| match pair {
+                [high, low] => Some(high * 16 + low),
+                _ => None,
+            })
             .collect(),
         _ => return None,
     };

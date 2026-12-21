@@ -6,10 +6,11 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-keywords = ["svg", "vector", "graphics", "conversion"]
-categories = ["graphics", "multimedia::images"]
-readme = "../../README.md"
 documentation = "https://docs.rs/vectory-vim"
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+rust-version.workspace = true
 
 [features]
 serde = ["dep:serde", "vectory-svg/serde"]

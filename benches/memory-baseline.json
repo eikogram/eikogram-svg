@@ -1,0 +1,18 @@
+{
+  "threshold": 0.1,
+  "unit": "bytes and allocation calls of one parse, from_svg, to_svg, serialize pass",
+  "fixtures": {
+    "empty-path.svg": {"peak_bytes": 3810, "allocations": 64},
+    "gradients-defs-use.svg": {"peak_bytes": 11942, "allocations": 248},
+    "malformed-path.svg": {"peak_bytes": 2352, "allocations": 18},
+    "malformed-transform.svg": {"peak_bytes": 2928, "allocations": 19},
+    "malformed-xml.svg": {"peak_bytes": 2575, "allocations": 13},
+    "minimal.svg": {"peak_bytes": 1872, "allocations": 13},
+    "nested-transforms.svg": {"peak_bytes": 12081, "allocations": 215},
+    "path-commands.svg": {"peak_bytes": 9274, "allocations": 200},
+    "presentation.svg": {"peak_bytes": 12049, "allocations": 313},
+    "primitives.svg": {"peak_bytes": 10500, "allocations": 228},
+    "unsupported.svg": {"peak_bytes": 10583, "allocations": 158},
+    "viewbox-percent.svg": {"peak_bytes": 3832, "allocations": 84}
+  }
+}
