@@ -2,7 +2,7 @@ use vectory_svg::{Attribute, AttributeValue, SvgDocument, SvgElementName};
 
 #[test]
 fn readme_documents_foreign_attribute_round_trips() {
-    let readme = include_str!("../../../README.md");
+    let readme = include_str!("../../../README.md").replace("\r\n", "\n");
     let paragraph = readme
         .split("\n\n")
         .map(|paragraph| paragraph.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -19,7 +19,9 @@ fn readme_documents_foreign_attribute_round_trips() {
 }
 
 fn readme_paragraph(opening: &str) -> String {
+    // A Windows checkout may turn the README's line endings into CRLF.
     include_str!("../../../README.md")
+        .replace("\r\n", "\n")
         .split("\n\n")
         .map(|paragraph| paragraph.split_whitespace().collect::<Vec<_>>().join(" "))
         .find(|paragraph| paragraph.starts_with(opening))
