@@ -673,26 +673,33 @@ impl CssColor {
     ///
     /// The conversion follows the CSS Color 4 sample code. Colors outside the
     /// sRGB gamut give components outside `0..=1`; nothing is clamped or gamut
-    /// mapped. The result is always finite: components so large that the
-    /// conversion would overflow are first scaled down together to a
-    /// magnitude of `1e100`, which keeps their direction, so every larger
-    /// color along it converts to the same sRGB.
+    /// mapped. For finite components the result is always finite: components
+    /// so large that the conversion would overflow are first scaled down
+    /// together to a magnitude of `1e100`, which keeps their direction, so
+    /// every larger color along it converts to the same sRGB. A hue is never
+    /// scaled; in `hsl` and `hwb` the two percentages are scaled together.
     pub fn to_srgb(&self) -> [f64; 4] {
         let components = self.components;
-        let [first, second, third] = components;
+        let [hue, second, third] = components;
         let bounded = bound(components);
         let [red, green, blue] = match self.space {
             ColorSpace::Rgb => components.map(|value| value / 255.0),
             ColorSpace::Srgb => components,
-            ColorSpace::Hsl => hsl_to_srgb(first, second / 100.0, third / 100.0),
-            ColorSpace::Hwb => hwb_to_srgb(first, second / 100.0, third / 100.0),
-            ColorSpace::Lab => xyz_d50_to_srgb(lab_to_xyz_d50(bound_axes(components))),
-            ColorSpace::Lch => {
-                xyz_d50_to_srgb(lab_to_xyz_d50(bound_axes(polar_to_cartesian(components))))
+            ColorSpace::Hsl => {
+                let [saturation, lightness] = bound([second, third]);
+                hsl_to_srgb(hue, saturation / 100.0, lightness / 100.0)
             }
-            ColorSpace::Oklab => xyz_d65_to_srgb(oklab_to_xyz_d65(bound_axes(components))),
+            ColorSpace::Hwb => {
+                let [whiteness, blackness] = bound([second, third]);
+                hwb_to_srgb(hue, whiteness / 100.0, blackness / 100.0)
+            }
+            ColorSpace::Lab => xyz_d50_to_srgb(lab_to_xyz_d50(bounded)),
+            ColorSpace::Lch => {
+                xyz_d50_to_srgb(lab_to_xyz_d50(bound(polar_to_cartesian(components))))
+            }
+            ColorSpace::Oklab => xyz_d65_to_srgb(oklab_to_xyz_d65(bounded)),
             ColorSpace::Oklch => {
-                xyz_d65_to_srgb(oklab_to_xyz_d65(bound_axes(polar_to_cartesian(components))))
+                xyz_d65_to_srgb(oklab_to_xyz_d65(bound(polar_to_cartesian(components))))
             }
             ColorSpace::SrgbLinear => components.map(srgb_encode),
             ColorSpace::DisplayP3 => linear_to_srgb(&P3_TO_XYZ, bounded.map(srgb_decode)),
@@ -709,13 +716,12 @@ impl CssColor {
 
     /// The color as an 8-bit sRGB [`Color`], clamping out-of-gamut components.
     pub fn to_color(&self) -> Color {
-        let [red, green, blue, alpha] = self.to_srgb();
-        Color::rgba(
-            scale_to_byte(red * 255.0),
-            scale_to_byte(green * 255.0),
-            scale_to_byte(blue * 255.0),
-            scale_to_byte(alpha.clamp(0.0, 1.0) * 255.0),
-        )
+        // Clamping before scaling keeps a huge component from overflowing to
+        // infinity, which `scale_to_byte` would read as zero.
+        let [red, green, blue, alpha] = self
+            .to_srgb()
+            .map(|value| scale_to_byte(value.clamp(0.0, 1.0) * 255.0));
+        Color::rgba(red, green, blue, alpha)
     }
 
     /// The canonical CSS text of the color, in its own space.
@@ -1228,14 +1234,6 @@ fn bound<const N: usize>(values: [f64; N]) -> [f64; N] {
     } else {
         values
     }
-}
-
-/// Bounds the a and b axes of a lightness, a, b triple together, leaving the
-/// lightness, which parsing has already clamped.
-fn bound_axes(lab: [f64; 3]) -> [f64; 3] {
-    let [lightness, a, b] = lab;
-    let [a, b] = bound([a, b]);
-    [lightness, a, b]
 }
 
 /// A lightness, chroma, hue triple to lightness, a, b.

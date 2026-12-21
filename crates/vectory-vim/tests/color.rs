@@ -591,6 +591,50 @@ fn very_large_components_convert_to_finite_srgb() {
 }
 
 #[test]
+fn huge_srgb_components_clamp_instead_of_turning_black() {
+    for (text, expected) in [
+        ("color(srgb 2 0 0)", rgb(255, 0, 0)),
+        ("color(srgb 1e305 0 0)", rgb(255, 0, 0)),
+        ("color(srgb 1e306 0 0)", rgb(255, 0, 0)),
+        ("color(srgb 1e308 0 0)", rgb(255, 0, 0)),
+        ("color(srgb 1e307 1e307 1e307)", rgb(255, 255, 255)),
+        ("color(srgb-linear 1e308 1e308 1e308)", rgb(255, 255, 255)),
+        ("color(srgb -1e308 0 0)", rgb(0, 0, 0)),
+    ] {
+        let color = parse_css_color(text).unwrap_or_else(|| panic!("`{text}` should parse"));
+        assert_eq!(color.to_color(), expected, "`{text}`");
+    }
+}
+
+#[test]
+fn constructed_colors_with_huge_components_convert_to_finite_srgb() {
+    for color in [
+        CssColor::new(ColorSpace::Lab, [1e300, 0.0, 0.0], 1.0),
+        CssColor::new(ColorSpace::Lab, [-1e300, 1e300, -1e300], 1.0),
+        CssColor::new(ColorSpace::Lch, [1e300, 1e300, 30.0], 1.0),
+        CssColor::new(ColorSpace::Oklab, [1e120, 0.0, 0.0], 1.0),
+        CssColor::new(ColorSpace::Oklch, [1e120, 0.0, 0.0], 1.0),
+        CssColor::new(ColorSpace::Oklch, [1e308, 1e308, 90.0], 1.0),
+        CssColor::new(ColorSpace::Hsl, [0.0, 1e308, 1e308], 1.0),
+        CssColor::new(ColorSpace::Hsl, [1e308, 1e308, -1e308], 1.0),
+        CssColor::new(ColorSpace::Hwb, [0.0, 1e308, 1e308], 1.0),
+        CssColor::new(ColorSpace::Srgb, [1e308, -1e308, 1e308], 1.0),
+    ] {
+        let srgb = color.to_srgb();
+        assert!(srgb.iter().all(|value| value.is_finite()), "{color:?} gave {srgb:?}");
+    }
+    // A huge lightness is far brighter than white, not black.
+    assert_eq!(
+        CssColor::new(ColorSpace::Oklab, [1e120, 0.0, 0.0], 1.0).to_color(),
+        rgb(255, 255, 255)
+    );
+    assert_eq!(
+        CssColor::new(ColorSpace::Lab, [1e300, 0.0, 0.0], 1.0).to_color(),
+        rgb(255, 255, 255)
+    );
+}
+
+#[test]
 fn components_and_alpha_are_kept_in_the_source_space() {
     assert_eq!(
         parse_css_color("lch(50 75 0.5turn / 0.5)"),
