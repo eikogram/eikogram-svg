@@ -63,6 +63,19 @@ jobs:
       - name: Build the workspace
         run: cargo build --target wasm32-unknown-unknown --workspace
 
+  msrv:
+    name: Minimum supported Rust version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      # Keep this toolchain equal to rust-version in Cargo.toml. It proves the
+      # published crates build on the oldest compiler the manifests promise.
+      - uses: dtolnay/rust-toolchain@1.82
+      - name: Check the publishable crates
+        run: cargo check -p vectory -p vectory-svg -p vectory-vim -p claricle-svg --all-features
+
   package:
     name: Package dry-run
     runs-on: ubuntu-latest
