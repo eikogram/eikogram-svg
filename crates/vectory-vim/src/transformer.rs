@@ -299,7 +299,10 @@ impl<'d> Converter<'d> {
                 }
                 vec![self.group_shape(node, frame, depth)]
             }
-            SvgElementName::Other(name) => {
+            // The drawing model has no text geometry yet, so typed text is
+            // reported the same way as vocabulary the SVG model does not type.
+            SvgElementName::Text | SvgElementName::Tspan | SvgElementName::Other(_) => {
+                let name = node.name.to_string();
                 self.ledger.push(
                     LossKind::UnsupportedElement,
                     name.clone(),
