@@ -205,6 +205,24 @@ unless `--reference` gives a new one, and `--out FILE`
 writes the same figures to a second file in either mode. Relative paths given to
 `--baseline`, `--out`, and `--corpus` are resolved from the repository root.
 
+## Memory gate
+
+`crates/vectory/examples/memory.rs` runs the pipeline (parse, `from_svg`,
+`to_svg`, serialize) once per fixture under a counting global allocator and
+prints JSON with each fixture's peak heap bytes and allocation count. Both are
+deterministic, so no calibration is needed.
+
+```sh
+cargo run --release -p vectory --example memory                    # print JSON
+cargo run --release -p vectory --example memory -- --check         # compare with benches/memory-baseline.json
+cargo run --release -p vectory --example memory -- --save-baseline # refresh the baseline
+```
+
+`--check` exits 1 when a fixture's peak bytes or allocation count is more than
+the baseline's `threshold` (`0.10`, so 10%) above the baseline. The `memory` job
+in the `perf` workflow runs it on every push to `main` and every pull request.
+Refresh the baseline after an intended change, in the same commit.
+
 ## Fuzzing
 
 The `fuzz/` directory is a separate crate, excluded from the workspace, with
