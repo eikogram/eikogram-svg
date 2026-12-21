@@ -846,31 +846,6 @@ impl SvgNode {
         }
     }
 
-    /// The characters the element and its descendants hold, in document
-    /// order: its own text, then its text runs interleaved with its
-    /// children's text content.
-    pub fn text_content(&self) -> String {
-        let mut content = String::new();
-        self.push_text_content(&mut content);
-        content
-    }
-
-    fn push_text_content(&self, content: &mut String) {
-        if let Some(text) = &self.text {
-            content.push_str(text);
-        }
-        let mut runs = self.text_runs.iter().peekable();
-        for (index, child) in self.children.iter().enumerate() {
-            while let Some(run) = runs.next_if(|run| run.position <= index) {
-                content.push_str(&run.text);
-            }
-            child.push_text_content(content);
-        }
-        for run in runs {
-            content.push_str(&run.text);
-        }
-    }
-
     /// Iterates over the element and every descendant, in document order.
     pub fn descendants(&self) -> Descendants<'_> {
         Descendants { stack: vec![self] }

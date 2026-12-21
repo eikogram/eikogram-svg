@@ -601,7 +601,15 @@ fn text_and_tspan_are_typed_with_length_lists_and_ordered_runs() {
     );
     assert_eq!(bright.text_runs, vec![run(0, "bright")]);
     assert_eq!(text.children[1].text_runs, vec![run(0, "world")]);
-    assert_eq!(text.text_content(), "Hello bright world!");
+    let spoken = text
+        .text_runs
+        .iter()
+        .map(|run| match text.children.get(run.position) {
+            Some(span) => format!("{}{}", run.text, span.text_runs[0].text),
+            None => run.text.clone(),
+        })
+        .collect::<String>();
+    assert_eq!(spoken, "Hello bright world!");
 }
 
 #[test]

@@ -21,6 +21,23 @@ fn fixture_counters_match_the_golden() {
 }
 
 #[test]
+fn the_golden_counts_fixture_text_as_supported() {
+    let golden: Value =
+        serde_json::from_str(include_str!("fixtures/coverage.json")).expect("valid golden JSON");
+    let unsupported = golden["files"]
+        .as_array()
+        .and_then(|files| {
+            files
+                .iter()
+                .find(|file| file["path"] == "unsupported.svg")
+        })
+        .expect("unsupported.svg is in the golden");
+    let elements = &unsupported["counts"]["elements"];
+    assert_eq!(elements["supported"]["text"], 1);
+    assert!(elements["unknown"].get("text").is_none());
+}
+
+#[test]
 fn typed_elements_have_exactly_one_status() {
     let mut root = SvgNode::new(SvgElementName::Svg);
     for name in TYPED_ELEMENTS.iter().copied().filter(|name| *name != "svg") {
