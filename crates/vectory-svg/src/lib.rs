@@ -8,9 +8,11 @@
 //!
 //! # Element coverage
 //!
-//! [`SvgElementName`] types the fifteen elements the model reasons about
+//! [`SvgElementName`] types the seventeen elements the model reasons about
 //! explicitly; every other element is preserved as [`SvgElementName::Other`]
-//! with its name, so unknown content survives a parse/serialize cycle.
+//! with its name, so unknown content survives a parse/serialize cycle. `text`
+//! and `tspan` carry their positioning lists as typed lengths and their mixed
+//! content as ordered [`TextRun`]s.
 //!
 //! # Path grammar
 //!
@@ -65,7 +67,9 @@ mod number;
 
 pub use error::SvgError;
 pub use geom::{Point, Rect};
-pub use model::{Attribute, AttributeValue, SvgDocument, SvgElementName, SvgNode, ViewBox};
+pub use model::{
+    Attribute, AttributeValue, SvgDocument, SvgElementName, SvgNode, TextRun, ViewBox,
+};
 pub use number::{format_number, parse_length, Length, Unit};
 pub use path::{PathCommand, PathError, PathErrorKind};
 pub use transform::{
