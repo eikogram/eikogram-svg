@@ -299,7 +299,7 @@ fn shape_node(shape: &Shape, parent_style: &Style) -> Option<SvgNode> {
 /// differ from the initial values, and the style properties that differ from
 /// the text's.
 fn run_node(run: &TextRun, text_style: &Style) -> SvgNode {
-    let mut node = SvgNode::new(SvgElementName::from_name("tspan"));
+    let mut node = SvgNode::new(SvgElementName::Tspan);
     if let Some(x) = run.x {
         set_length(&mut node, Attribute::X, x);
     }
@@ -323,7 +323,10 @@ fn run_node(run: &TextRun, text_style: &Style) -> SvgNode {
         }
     }
     if !run.content.is_empty() {
-        node.text = Some(run.content.clone());
+        node.text_runs.push(vectory_svg::TextRun {
+            position: 0,
+            text: run.content.clone(),
+        });
     }
     node
 }
@@ -378,10 +381,10 @@ impl<'d> Converter<'d> {
                 }
                 vec![self.group_shape(node, frame, depth)]
             }
-            SvgElementName::Other(name) if name == "text" => {
-                self.text_shape(node, frame).into_iter().collect()
-            }
-            SvgElementName::Other(name) => {
+            SvgElementName::Text => self.text_shape(node, frame).into_iter().collect(),
+            // A `tspan` draws only inside a `text` element.
+            SvgElementName::Tspan | SvgElementName::Other(_) => {
+                let name = node.name.to_string();
                 self.ledger.push(
                     LossKind::UnsupportedElement,
                     name.clone(),
@@ -474,13 +477,14 @@ impl<'d> Converter<'d> {
     /// Converts a `text` element and its `tspan` descendants into one text
     /// shape.
     ///
-    /// The element's own characters form the first run and each `tspan`
-    /// follows in document order, because the SVG model keeps an element's
-    /// text apart from its children; an element that mixes the two is
-    /// reported, since its order and inner whitespace are lost. A `text` element's `x`, `y`, `dx` and
-    /// `dy` place the first character drawn, whichever run it is in, unless
-    /// that run's `tspan` sets its own. Any other child — `textPath`, `a`, an
-    /// animation — is reported and dropped with its content.
+    /// Characters and `tspan` children become runs in source order. White
+    /// space collapses as CSS `white-space: normal` collapses it: every
+    /// sequence becomes one space, a space after a space is dropped even
+    /// across a run boundary, and the text's leading and trailing space go.
+    /// A `text` element's `x`, `y`, `dx` and `dy` place the first character
+    /// drawn, whichever run it is in, unless that run's `tspan` sets its own.
+    /// Any other child — `textPath`, `a`, an animation — is reported and
+    /// dropped with its content.
     fn text_shape(&mut self, node: &'d SvgNode, frame: &Frame) -> Option<Shape> {
         if is_hidden(node) {
             self.ledger.push(
@@ -500,6 +504,10 @@ impl<'d> Converter<'d> {
         };
         let mut runs = Vec::new();
         self.text_runs(node, &style, &text_style, Some(start), &mut runs);
+        if let Some(last) = runs.last_mut() {
+            let kept = last.content.trim_end_matches(' ').len();
+            last.content.truncate(kept);
+        }
         let transform = frame.transform.multiply(self.local_transform(node));
         self.attribute_losses(node);
         Some(Shape::new(
@@ -520,35 +528,18 @@ impl<'d> Converter<'d> {
         mut pending: Option<Position>,
         runs: &mut Vec<TextRun>,
     ) -> Option<Position> {
-        if node.text.is_some() && !node.children.is_empty() {
-            // The SVG model joins and trims an element's own characters, so
-            // where they fell among the children, and the whitespace between
-            // them, is already gone.
-            let name = node.name.to_string();
-            self.ledger.push(
-                LossKind::UnsupportedElement,
-                name.clone(),
-                format!(
-                    "`{name}` mixes characters with child elements: its own characters are \
-                     placed before the children and the whitespace between them is dropped"
-                ),
-            );
-        }
+        // The parser keeps text content in `text_runs`; `text` only holds
+        // characters on a node built by hand.
         if let Some(content) = &node.text {
-            let at = pending.take().unwrap_or_default();
-            runs.push(TextRun {
-                content: content.clone(),
-                x: at.x,
-                y: at.y,
-                dx: at.dx.unwrap_or(0.0),
-                dy: at.dy.unwrap_or(0.0),
-                text_style: text_style.clone(),
-                style: style.clone(),
-            });
+            push_characters(runs, content, &mut pending, text_style, style);
         }
-        for child in &node.children {
-            let name = child.name.to_string();
-            if name != "tspan" {
+        let mut characters = node.text_runs.iter().peekable();
+        for (index, child) in node.children.iter().enumerate() {
+            while let Some(run) = characters.next_if(|run| run.position <= index) {
+                push_characters(runs, &run.text, &mut pending, text_style, style);
+            }
+            if child.name != SvgElementName::Tspan {
+                let name = child.name.to_string();
                 self.ledger.push(
                     LossKind::UnsupportedElement,
                     name.clone(),
@@ -574,6 +565,9 @@ impl<'d> Converter<'d> {
             pending = left.and(outer);
             self.attribute_losses(child);
         }
+        for run in characters {
+            push_characters(runs, &run.text, &mut pending, text_style, style);
+        }
         pending
     }
 
@@ -588,8 +582,11 @@ impl<'d> Converter<'d> {
         }
     }
 
-    /// Reads one length of a text position. `em` resolves against the font
-    /// size; a length that does not resolve is reported and ignored.
+    /// Reads one length of a text position: the first entry of the list,
+    /// which places the first character. Further entries place one character
+    /// each and are reported, since glyphs are not modeled. `em` resolves
+    /// against the font size; a length that does not resolve is reported and
+    /// ignored.
     fn text_length(
         &mut self,
         node: &SvgNode,
@@ -597,23 +594,35 @@ impl<'d> Converter<'d> {
         reference: Reference,
         font_size: f64,
     ) -> Option<f64> {
-        if let Some(AttributeValue::Length(length)) = node.attribute(attribute.clone()) {
-            if length.unit == Unit::Em {
-                return Some(length.value * font_size);
-            }
+        let (length, count) = match node.attribute(attribute.clone()) {
+            Some(AttributeValue::Length(length)) => (*length, 1),
+            Some(AttributeValue::LengthList(lengths)) => (*lengths.first()?, lengths.len()),
+            _ => return None,
+        };
+        let subject = format!("{}@{attribute}", node.name);
+        if count > 1 {
+            self.ledger.push(
+                LossKind::UnsupportedStyleValue,
+                subject.clone(),
+                format!(
+                    "only the first of {count} values is used; per-character positions are not \
+                     modeled"
+                ),
+            );
         }
-        match self.optional_dimension(node, attribute.clone(), reference) {
-            Resolved::Value(value) => Some(value),
-            Resolved::Absent => None,
-            Resolved::Unresolved => {
-                self.ledger.push(
-                    LossKind::UnresolvableUnit,
-                    format!("{}@{attribute}", node.name),
-                    format!("`{attribute}` has no fixed size in user units, so it was ignored"),
-                );
-                None
-            }
+        let value = match length.unit {
+            Unit::Em => Some(length.value * font_size),
+            Unit::Percent => Some(self.viewport.reference(reference) * length.value / 100.0),
+            unit => unit.user_units().map(|scale| length.value * scale),
+        };
+        if value.is_none() {
+            self.ledger.push(
+                LossKind::UnresolvableUnit,
+                subject,
+                format!("`{attribute}` has no fixed size in user units, so it was ignored"),
+            );
         }
+        value
     }
 
     /// Resolves an element's font properties on top of a parent's.
@@ -1160,6 +1169,67 @@ fn parse_paint(text: &str) -> Option<Paint> {
         return Some(Paint::Uri(reference.to_string()));
     }
     parse_color(trimmed).map(Paint::Color)
+}
+
+/// Appends character data to the runs of a text, collapsing its white space.
+///
+/// A space that would follow a space, or open the text, is dropped. Data that
+/// is only a space joins the run before it, so it takes no position of its
+/// own; the first run that draws a character takes `pending`.
+fn push_characters(
+    runs: &mut Vec<TextRun>,
+    raw: &str,
+    pending: &mut Option<Position>,
+    text_style: &TextStyle,
+    style: &Style,
+) {
+    let mut content = collapse_whitespace(raw);
+    let after_space = match runs.last() {
+        Some(run) => run.content.ends_with(' '),
+        None => true,
+    };
+    if after_space {
+        if let Some(rest) = content.strip_prefix(' ') {
+            content = rest.to_string();
+        }
+    }
+    if content.is_empty() {
+        return;
+    }
+    if content == " " {
+        if let Some(last) = runs.last_mut() {
+            last.content.push(' ');
+        }
+        return;
+    }
+    let at = pending.take().unwrap_or_default();
+    runs.push(TextRun {
+        content,
+        x: at.x,
+        y: at.y,
+        dx: at.dx.unwrap_or(0.0),
+        dy: at.dy.unwrap_or(0.0),
+        text_style: text_style.clone(),
+        style: style.clone(),
+    });
+}
+
+/// Turns every sequence of XML white space into one space.
+fn collapse_whitespace(text: &str) -> String {
+    let mut collapsed = String::with_capacity(text.len());
+    let mut in_space = false;
+    for character in text.chars() {
+        if matches!(character, ' ' | '\t' | '\n' | '\r') {
+            if !in_space {
+                collapsed.push(' ');
+            }
+            in_space = true;
+        } else {
+            collapsed.push(character);
+            in_space = false;
+        }
+    }
+    collapsed
 }
 
 /// Parses a `font-size`: an absolute or relative keyword, or a length, where

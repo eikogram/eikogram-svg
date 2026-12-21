@@ -228,8 +228,8 @@ impl Text {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct TextRun {
-    /// The characters, with the source's leading and trailing whitespace
-    /// removed.
+    /// The characters, with white space collapsed as CSS `white-space:
+    /// normal` collapses it, so a space between runs is kept once.
     pub content: String,
     /// Absolute horizontal position of the first character, or `None` to
     /// continue from the end of the previous run.

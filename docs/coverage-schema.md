@@ -15,7 +15,7 @@ and name.
 
 | Status | Elements | Attributes |
 | --- | --- | --- |
-| `supported` | Typed shapes, `svg`, `g`, `use`, `defs`, and `symbol` | Geometry names whose values the parser interprets |
+| `supported` | Typed shapes, `svg`, `g`, `use`, `defs`, `symbol`, `text`, and `tspan` | Geometry names whose values the parser interprets |
 | `partly_supported` | Typed `style`, `title`, and `desc` | Other recognized names whose values the model keeps as text |
 | `unknown` | `SvgElementName::Other` | `Attribute::Other` |
 

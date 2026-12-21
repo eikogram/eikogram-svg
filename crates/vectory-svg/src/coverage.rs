@@ -1,7 +1,7 @@
 //! What the model types, and how much of a given document it types.
 //!
 //! The tables here are the single description of the crate's coverage: the
-//! fifteen typed element names, the seven shape names, the twenty path command
+//! seventeen typed element names, the seven shape names, the twenty path command
 //! letters, the six transform functions, and the attributes the parser
 //! interprets. [`report`] applies them to a document.
 
@@ -53,7 +53,7 @@ pub const GEOMETRY_ATTRIBUTES: &[Attribute] = &[
 pub struct CoverageReport {
     /// Every element in the document, root included.
     pub element_count: usize,
-    /// Elements whose name is one of the fifteen typed names.
+    /// Elements whose name is one of the seventeen typed names.
     pub typed_element_count: usize,
     /// Elements whose name is one of the seven shape names.
     pub shape_count: usize,
@@ -95,6 +95,9 @@ pub fn report(document: &SvgDocument) -> CoverageReport {
 }
 
 /// Typed elements whose content is only partly interpreted.
+///
+/// `text` and `tspan` are not among them: their positioning lists and their
+/// character data are typed, so they count as supported.
 pub const PARTIAL_ELEMENTS: &[&str] = &["style", "title", "desc"];
 
 #[derive(Default)]

@@ -64,52 +64,73 @@ fn svg_text_and_tspans_become_text_runs() {
         .iter()
         .map(|loss| (loss.kind, loss.subject.as_str()))
         .collect();
-    assert_eq!(
-        summary,
-        [
-            (LossKind::UnsupportedElement, "text"),
-            (LossKind::UnsupportedElement, "textPath"),
-        ]
-    );
+    assert_eq!(summary, [(LossKind::UnsupportedElement, "textPath")]);
+}
+
+fn contents(text: &Text) -> Vec<&str> {
+    text.runs.iter().map(|run| run.content.as_str()).collect()
 }
 
 #[test]
-fn text_mixed_with_tspans_is_reported_as_reordered() {
+fn text_mixed_with_tspans_keeps_its_order_and_spaces() {
     let (drawing, losses) = vectory_vim::from_svg_str(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20">
   <text x="1" y="10">Total: <tspan font-weight="bold">5</tspan> items</text>
 </svg>"#,
     )
     .expect("document converts");
-    // The SVG model has already joined "Total:" and "items", so the runs come
-    // out in that order; the ledger says the order and spacing are not the
-    // source's.
-    let contents: Vec<_> = text_of(&drawing.shapes[0])
-        .runs
-        .iter()
-        .map(|run| run.content.as_str())
-        .collect();
-    assert_eq!(contents, ["Total:  items", "5"]);
-    assert_eq!(losses.len(), 1, "{losses:?}");
-    assert_eq!(losses[0].kind, LossKind::UnsupportedElement);
-    assert_eq!(losses[0].subject, "text");
-    assert!(losses[0].detail.contains("placed before the children"));
-    assert!(losses[0].detail.contains("whitespace"));
+    assert!(losses.is_empty(), "{losses:?}");
+    let text = text_of(&drawing.shapes[0]);
+    assert_eq!(contents(text), ["Total: ", "5", " items"]);
+    // The characters after the tspan continue from it, in the text's style.
+    assert_eq!((text.runs[2].x, text.runs[2].y), (None, None));
+    assert_eq!(text.runs[1].text_style.font_weight, 700);
+    assert_eq!(text.runs[2].text_style.font_weight, 400);
+
+    let emitted = vectory_vim::to_svg_string(&drawing);
+    let (again, _) = vectory_vim::from_svg_str(&emitted).expect("emitted SVG converts");
+    assert_eq!(again, drawing, "{emitted}");
 }
 
 #[test]
-fn text_without_child_elements_or_without_own_characters_is_not_reported() {
-    let (_, losses) = vectory_vim::from_svg_str(
+fn white_space_collapses_as_css_normal_white_space() {
+    let (drawing, losses) = vectory_vim::from_svg_str(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20">
-  <text x="1" y="10">plain</text>
+  <text x="1" y="10">  two   spaces	and a tab  </text>
   <text x="1" y="20">
     <tspan>one</tspan>
-    <tspan dx="2">two</tspan>
+    <tspan dx="2"> two </tspan>
   </text>
 </svg>"#,
     )
     .expect("document converts");
     assert!(losses.is_empty(), "{losses:?}");
+    assert_eq!(contents(text_of(&drawing.shapes[0])), ["two spaces and a tab"]);
+    // Indentation between tspans is one space, and a space after a space is
+    // dropped across the run boundary.
+    let indented = text_of(&drawing.shapes[1]);
+    assert_eq!(contents(indented), ["one ", "two"]);
+    // Leading white space draws nothing, so the first tspan keeps the text's
+    // position.
+    assert_eq!((indented.runs[0].x, indented.runs[0].y), (Some(1.0), Some(20.0)));
+    assert_eq!(indented.runs[1].dx, 2.0);
+}
+
+#[test]
+fn per_character_positions_beyond_the_first_are_reported() {
+    let (drawing, losses) = vectory_vim::from_svg_str(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20">
+  <text x="1 5 9" y="10">abc</text>
+</svg>"#,
+    )
+    .expect("document converts");
+    let text = text_of(&drawing.shapes[0]);
+    assert_eq!((text.runs[0].x, text.runs[0].y), (Some(1.0), Some(10.0)));
+    let summary: Vec<_> = losses
+        .iter()
+        .map(|loss| (loss.kind, loss.subject.as_str()))
+        .collect();
+    assert_eq!(summary, [(LossKind::UnsupportedStyleValue, "text@x")]);
 }
 
 #[test]
@@ -131,7 +152,10 @@ fn a_transform_that_is_not_a_translation_stays_with_the_text() {
     .expect("document converts");
     assert!(losses.is_empty(), "{losses:?}");
     let text = text_of(&drawing.shapes[0]);
-    assert_eq!(text.transform, Transform::new(0.0, 1.0, -1.0, 0.0, 0.0, 0.0));
+    assert_eq!(
+        text.transform,
+        Transform::new(0.0, 1.0, -1.0, 0.0, 0.0, 0.0)
+    );
     // Positions stay in the text's own coordinates; `em` uses the font size.
     assert_eq!((text.runs[0].x, text.runs[0].y), (Some(1.0), Some(8.0)));
 
@@ -146,7 +170,10 @@ fn text_geometry_folds_translations_and_keeps_other_transforms() {
     continued.x = None;
     continued.y = None;
     continued.dx = 2.0;
-    let text = Geometry::Text(Text::new(vec![TextRun::new("a", 1.0, 2.0), continued.clone()]));
+    let text = Geometry::Text(Text::new(vec![
+        TextRun::new("a", 1.0, 2.0),
+        continued.clone(),
+    ]));
     assert_eq!(text.element_name(), "text");
     assert!(text.to_path().is_empty());
 

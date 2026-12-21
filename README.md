@@ -14,10 +14,12 @@ A typed document model, the path-data grammar, the transform grammar, and a
 canonical serializer. Structure and geometry only: paint, CSS, and drawing
 semantics belong to the VIM.
 
-**Elements.** Fifteen names are typed — `svg`, `g`, `path`, `rect`, `circle`,
+**Elements.** Seventeen names are typed — `svg`, `g`, `path`, `rect`, `circle`,
 `ellipse`, `line`, `polyline`, `polygon`, `defs`, `use`, `symbol`, `style`,
-`title`, `desc` — and every other element is kept as `Other(name)`, so unknown
-content survives a parse/serialize cycle.
+`title`, `desc`, `text`, `tspan` — and every other element is kept as
+`Other(name)`, so unknown content survives a parse/serialize cycle. `text` and
+`tspan` keep their mixed content as ordered text runs between their child
+elements.
 
 Attributes in a foreign namespace, such as editor metadata from Inkscape or
 Illustrator, keep their qualified names, values, and namespace bindings through
@@ -27,8 +29,10 @@ parser assigns it a different prefix while preserving the namespace URI.
 
 **Geometry attributes** are typed when a document is read: `d`, `points`,
 `viewBox`, `transform`, and the length-valued `x`, `y`, `dx`, `dy`, `width`,
-`height`, `cx`, `cy`, `r`, `rx`, `ry`, `x1`, `y1`, `x2`, `y2`. A malformed value
-is a parse error naming the attribute and the byte offset inside it.
+`height`, `cx`, `cy`, `r`, `rx`, `ry`, `x1`, `y1`, `x2`, `y2`. `x`, `y`, `dx`,
+and `dy` are single lengths on most elements and length lists on `text` and
+`tspan`. A malformed value is a parse error naming the attribute and the byte
+offset inside it.
 
 **Path data.** The complete SVG 1.1 section 8.3 and SVG 2 section 9.5 grammar:
 
@@ -140,6 +144,66 @@ The workspace depends on `roxmltree` and `thiserror` only, contains no `unsafe`,
 and no library code path panics: `unwrap`, `expect`, `panic`, and `unreachable`
 are denied at the crate root. Every public item is documented, and `missing_docs`
 is denied.
+
+## Benchmarks and the performance gate
+
+`crates/vectory/benches/pipeline.rs` times four stages, each as one pass over
+every fixture in `crates/vectory-svg/tests/fixtures`: `parse`, `serialize`,
+`from_svg`, and `to_svg`. Each stage sample is taken between two samples of a
+fixed calibration workload. The figure recorded is the median of stage time
+divided by calibration time, so that a slower or busier machine does not look
+like a regression. Absolute nanoseconds are printed for information only.
+
+```sh
+cargo bench -p vectory --bench pipeline                     # compare with benches/baseline.json
+cargo bench -p vectory --bench pipeline -- --out FILE       # also write this run's figures
+```
+
+A comparison fails when any stage is slower than the baseline by more than the
+baseline's `threshold` (`0.25`, so 25%). It is enforced only when the baseline's
+`runner` matches the run's `PERF_RUNNER`. Ratios still shift between processor
+families, so a baseline from another kind of machine is reported but does not
+fail the run.
+
+The `perf` workflow runs on `ubuntu-latest` for every push to `main` and every
+pull request, and makes two comparisons:
+
+1. **Against the base commit.** The base is the pull request's base, or the
+   previous commit on `main`. The job measures it on the same host, with this
+   branch's bench program and fixture corpus (`--corpus`), and then holds the
+   head to that measurement. Both runs carry the job's runner name, so this
+   comparison is always enforced. Because both sides share one host, the mix
+   of processors behind `ubuntu-latest` cannot skew the result.
+2. **Against the reference commit.** `benches/baseline.json` names a commit on
+   `main` in its `reference` field. The job measures that commit the same way
+   and holds the head to it. This catches drift across several changes that
+   each stay under the threshold, and it is enforced on the CI runner whatever
+   machine wrote the file's figures. If a baseline has no `reference`, the job
+   compares with the file's own figures instead, which are enforced only when
+   the file's `runner` is `ubuntu-latest`.
+
+The figures in `benches/baseline.json` are the reference commit measured on the
+machine named in `runner`. Local runs compare with them directly.
+
+**Refreshing the baseline.** Refresh it after an intended performance change.
+The refresh moves the reference to a commit on `main` that already has the
+change. On a checkout of that commit, run:
+
+```sh
+cargo bench -p vectory --bench pipeline -- --save-baseline --reference "$(git rev-parse HEAD)"
+```
+
+Commit the rewritten `benches/baseline.json`. It records your machine as
+`runner`, and CI measures the new reference on its own runner. Use a full commit
+hash, and keep the reference on `main` so that squash merges do not remove it.
+If a later change to the library API stops the bench from compiling against the
+reference, move the reference forward. To change the threshold, edit
+`threshold` in the same commit.
+
+`--save-baseline` keeps the threshold and reference from the existing file
+unless `--reference` gives a new one, and `--out FILE`
+writes the same figures to a second file in either mode. Relative paths given to
+`--baseline`, `--out`, and `--corpus` are resolved from the repository root.
 
 ## Fuzzing
 

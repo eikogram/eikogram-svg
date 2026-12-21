@@ -286,9 +286,7 @@ pub fn attribute_support(element: &str, attribute: &str) -> Support {
     match attribute {
         "transform" if renders && element != "tspan" => Support::Full,
         "x" | "y" | "dx" | "dy" if matches!(element, "text" | "tspan") => Support::Full,
-        "font-family" | "font-size" | "font-weight" | "font-style" | "text-anchor"
-            if sets_font =>
-        {
+        "font-family" | "font-size" | "font-weight" | "font-style" | "text-anchor" if sets_font => {
             Support::Full
         }
         "viewBox" | "width" | "height" if element == "svg" => Support::Full,

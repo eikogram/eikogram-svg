@@ -417,23 +417,24 @@ fn text_and_tspans_convert_to_text_runs_and_report_what_they_drop() {
         .iter()
         .map(|run| (run.content.as_str(), run.x, run.y, run.dx, run.dy))
         .collect();
-    // The space after "Hi" does not survive the SVG model's trimming; the
-    // ledger's first entry reports that, so the run is not a silent loss.
+    // The space between "Hi" and the tspan is kept, so the words stay apart.
     assert_eq!(
         runs,
         [
-            ("Hi", Some(5.0), Some(40.0), 0.0, 0.0),
+            ("Hi ", Some(5.0), Some(40.0), 0.0, 0.0),
             ("there", None, None, 2.0, 0.0),
             ("again", Some(60.0), Some(45.0), 0.0, 5.0),
         ]
     );
     assert_eq!(text.runs[0].text_style.font_family, None);
-    assert_eq!(text.runs[1].text_style.font_family.as_deref(), Some("serif"));
+    assert_eq!(
+        text.runs[1].text_style.font_family.as_deref(),
+        Some("serif")
+    );
     assert!(text.runs.iter().all(|run| run.text_style.font_size == 10.0));
     assert_eq!(
         summary(&losses),
         [
-            (LossKind::UnsupportedElement, "text"),
             (LossKind::UnsupportedAttribute, "tspan@rotate"),
             (LossKind::UnsupportedElement, "textPath"),
             (LossKind::UnsupportedAttribute, "text@textLength"),
