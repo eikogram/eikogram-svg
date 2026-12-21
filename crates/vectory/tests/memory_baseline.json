@@ -1,0 +1,10 @@
+{
+  "empty-path": { "peak_bytes": 3732, "allocations": 65 },
+  "gradients-defs-use": { "peak_bytes": 12331, "allocations": 271 },
+  "nested-transforms": { "peak_bytes": 12228, "allocations": 237 },
+  "path-commands": { "peak_bytes": 9279, "allocations": 201 },
+  "presentation": { "peak_bytes": 13501, "allocations": 378 },
+  "primitives": { "peak_bytes": 12995, "allocations": 318 },
+  "unsupported": { "peak_bytes": 10856, "allocations": 186 },
+  "viewbox-percent": { "peak_bytes": 5232, "allocations": 129 }
+}
