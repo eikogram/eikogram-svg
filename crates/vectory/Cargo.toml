@@ -6,7 +6,14 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+# benches/gate.rs is a module of the pipeline bench, not a bench of its own.
+autobenches = false
 
 [dependencies]
 vectory-svg = { path = "../vectory-svg", version = "0.1.0" }
 vectory-vim = { path = "../vectory-vim", version = "0.1.0" }
+
+# The performance regression gate: see benches/pipeline.rs and the README.
+[[bench]]
+name = "pipeline"
+harness = false
