@@ -1,10 +1,19 @@
-// Run after wasm-pack build crates/vectory-wasm --target nodejs --out-dir ../../pkg/nodejs.
+// Run after the package is assembled, packed and installed (see wasm.yml):
+//   node crates/vectory-wasm/npm/assemble.mjs
+//   npm pack ./pkg/npm --pack-destination pkg
+//   npm install --prefix pkg/consumer pkg/vectory-wasm-*.tgz
+// The package is imported by name from VECTORY_CONSUMER_DIR (default pkg/consumer).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const require = createRequire(import.meta.url);
-const { parse, svg_to_vim, capabilities } = require('../../../pkg/nodejs/vectory_wasm.js');
+const consumer = process.env.VECTORY_CONSUMER_DIR ?? fileURLToPath(new URL('../../../pkg/consumer', import.meta.url));
+const entry = createRequire(join(consumer, 'noop.js')).resolve('vectory-wasm');
+assert.ok(entry.includes(join('node_modules', 'vectory-wasm', 'node')), `node entry not selected: ${entry}`);
+const { parse, svg_to_vim, capabilities } = await import(pathToFileURL(entry).href);
+for (const fn of [parse, svg_to_vim, capabilities]) assert.equal(typeof fn, 'function');
 const fixture = name => readFileSync(new URL(`../../vectory-svg/tests/fixtures/${name}.svg`, import.meta.url), 'utf8');
 
 const document = parse(fixture('primitives'));
