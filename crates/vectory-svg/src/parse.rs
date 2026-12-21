@@ -1,13 +1,17 @@
 //! Reading SVG text into the model.
 
 use crate::error::SvgError;
-use crate::model::{Attribute, AttributeValue, SvgDocument, SvgElementName, SvgNode};
+use crate::model::{Attribute, AttributeValue, SvgDocument, SvgElementName, SvgNode, TextRun};
 
 /// Parses SVG text into a typed document.
 ///
 /// The XML must be well formed, its root element must be `svg`, and every
 /// geometry-bearing attribute must hold a value the model can type. Nothing else
 /// is validated: paint, CSS, and unknown elements pass through as written.
+///
+/// The character data of `text` and `tspan` is kept untrimmed, in order, as
+/// [`TextRun`]s placed between their child elements; on those two elements
+/// `x`, `y`, `dx`, and `dy` are length lists.
 ///
 /// Unknown namespaced attributes keep their qualified names, raw values, and
 /// the bindings needed to serialize them. Bindings are stored on each node that
@@ -68,17 +72,34 @@ fn convert_node(node: roxmltree::Node<'_, '_>) -> Result<SvgNode, SvgError> {
                 Attribute::Other(format!("{prefix}:{}", attribute.name()))
             }
         };
-        let value = AttributeValue::parse(&key, attribute.value())?;
+        let value = AttributeValue::parse_on(&name, &key, attribute.value())?;
         attributes.push((key, value));
     }
     let mut children = Vec::new();
     let mut text = String::new();
+    let mut text_runs: Vec<TextRun> = Vec::new();
+    let mixed_content = name.is_text_content();
     for child in node.children() {
         if child.is_element() {
             children.push(convert_node(child)?);
         } else if child.is_text() {
-            if let Some(fragment) = child.text() {
+            let Some(fragment) = child.text() else {
+                continue;
+            };
+            if !mixed_content {
                 text.push_str(fragment);
+            } else if let Some(run) = text_runs
+                .last_mut()
+                .filter(|run| run.position == children.len())
+            {
+                // A comment or processing instruction between two pieces of
+                // text does not split the run.
+                run.text.push_str(fragment);
+            } else if !fragment.is_empty() {
+                text_runs.push(TextRun {
+                    position: children.len(),
+                    text: fragment.to_string(),
+                });
             }
         }
     }
@@ -89,6 +110,7 @@ fn convert_node(node: roxmltree::Node<'_, '_>) -> Result<SvgNode, SvgError> {
         namespaces,
         children,
         text,
+        text_runs,
     })
 }
 

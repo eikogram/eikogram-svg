@@ -15,10 +15,14 @@
 //! * Numbers use the shortest round-trip decimal form, described under
 //!   [`crate::format_number`].
 //! * A node's text is written before its child elements.
+//! * A `text` or `tspan` element is written on one line with its whole
+//!   subtree, its text runs between its children exactly as the model holds
+//!   them, and no indentation inside it.
 //!
 //! Because whitespace-only text between elements never reaches the model, the
 //! indentation this writer adds does not change the result of reading its own
-//! output back: serializing is idempotent.
+//! output back; and because no whitespace is added inside `text`, its runs
+//! read back unchanged too: serializing is idempotent.
 
 use std::fmt;
 
@@ -61,6 +65,66 @@ fn uses_xlink(node: &SvgNode) -> bool {
 /// Writes one element, its attributes, its text, and its children.
 fn write_element(output: &mut String, node: &SvgNode, depth: usize, namespaces: &[(&str, &str)]) {
     indent(output, depth);
+    if node.name.is_text_content() {
+        write_inline(output, node, namespaces);
+        output.push_str(NEWLINE);
+        return;
+    }
+    write_start_tag(output, node, namespaces);
+    let closing = format!("</{}>", node.name.as_str());
+    if node.children.is_empty() && node.text.is_none() {
+        output.push_str("/>");
+        output.push_str(NEWLINE);
+        return;
+    }
+    output.push('>');
+    if let Some(text) = &node.text {
+        push_escaped_text(output, text);
+    }
+    if node.children.is_empty() {
+        output.push_str(&closing);
+    } else {
+        output.push_str(NEWLINE);
+        for child in &node.children {
+            write_element(output, child, depth + 1, &[]);
+        }
+        indent(output, depth);
+        output.push_str(&closing);
+    }
+    output.push_str(NEWLINE);
+}
+
+/// Writes an element and its whole subtree on the current line, without
+/// indentation, with its text runs between its children. Whitespace inside a
+/// `text` element is content, so none is added.
+fn write_inline(output: &mut String, node: &SvgNode, namespaces: &[(&str, &str)]) {
+    write_start_tag(output, node, namespaces);
+    let no_runs = node.text_runs.iter().all(|run| run.text.is_empty());
+    if node.children.is_empty() && node.text.is_none() && no_runs {
+        output.push_str("/>");
+        return;
+    }
+    output.push('>');
+    if let Some(text) = &node.text {
+        push_escaped_text(output, text);
+    }
+    let mut runs = node.text_runs.iter().peekable();
+    for (index, child) in node.children.iter().enumerate() {
+        while let Some(run) = runs.next_if(|run| run.position <= index) {
+            push_escaped_text(output, &run.text);
+        }
+        write_inline(output, child, &[]);
+    }
+    for run in runs {
+        push_escaped_text(output, &run.text);
+    }
+    output.push_str("</");
+    output.push_str(node.name.as_str());
+    output.push('>');
+}
+
+/// Writes `<name` followed by the namespace declarations and attributes.
+fn write_start_tag(output: &mut String, node: &SvgNode, namespaces: &[(&str, &str)]) {
     output.push('<');
     output.push_str(node.name.as_str());
     for (name, value) in namespaces {
@@ -84,27 +148,6 @@ fn write_element(output: &mut String, node: &SvgNode, depth: usize, namespaces: 
         push_escaped_attribute(output, &value.to_string());
         output.push('"');
     }
-    let closing = format!("</{}>", node.name.as_str());
-    if node.children.is_empty() && node.text.is_none() {
-        output.push_str("/>");
-        output.push_str(NEWLINE);
-        return;
-    }
-    output.push('>');
-    if let Some(text) = &node.text {
-        push_escaped_text(output, text);
-    }
-    if node.children.is_empty() {
-        output.push_str(&closing);
-    } else {
-        output.push_str(NEWLINE);
-        for child in &node.children {
-            write_element(output, child, depth + 1, &[]);
-        }
-        indent(output, depth);
-        output.push_str(&closing);
-    }
-    output.push_str(NEWLINE);
 }
 
 /// Writes two spaces per level of depth.

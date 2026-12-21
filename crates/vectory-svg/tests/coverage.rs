@@ -129,11 +129,40 @@ fn element_support_depends_only_on_the_name() {
             },
             "elements": {
                 "partly_supported": { "title": 1 },
-                "supported": { "svg": 2 },
-                "unknown": { "text": 1 },
+                "supported": { "svg": 2, "text": 1 },
+                "unknown": {},
             },
         })
     );
+}
+
+#[test]
+fn text_and_tspan_are_counted_as_typed_elements() {
+    let document = SvgDocument::parse(
+        r#"<svg><text x="1 2" y="3">a <tspan dy="1">b</tspan><tspan rotate="5">c</tspan></text></svg>"#,
+    )
+    .expect("valid SVG");
+    assert_eq!(
+        counters(&document),
+        serde_json::json!({
+            "attributes": {
+                "partly_supported": {},
+                "supported": { "dy": 1, "x": 1, "y": 1 },
+                "unknown": { "rotate": 1 },
+            },
+            "elements": {
+                "partly_supported": {},
+                "supported": { "svg": 1, "text": 1, "tspan": 2 },
+                "unknown": {},
+            },
+        })
+    );
+    let report = vectory_svg::coverage::report(&document);
+    assert_eq!(report.element_count, 4);
+    assert_eq!(report.typed_element_count, 4);
+    assert!(report.untyped_elements.is_empty());
+    assert!(TYPED_ELEMENTS.contains(&"text"));
+    assert!(TYPED_ELEMENTS.contains(&"tspan"));
 }
 
 #[test]
