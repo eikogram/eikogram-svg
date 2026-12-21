@@ -1,0 +1,18 @@
+{
+  "runner": "macos-arm64-local",
+  "reference": "9c3fd234ba341866f4801fec7f2c5536394769e5",
+  "threshold": 0.25,
+  "unit": "median ratio of one corpus pass to the calibration workload",
+  "ratios": {
+    "parse": 0.269463,
+    "serialize": 0.261392,
+    "from_svg": 0.126308,
+    "to_svg": 0.051413
+  },
+  "nanos_per_pass": {
+    "parse_ns": 33739,
+    "serialize_ns": 32985,
+    "from_svg_ns": 15937,
+    "to_svg_ns": 6466
+  }
+}
