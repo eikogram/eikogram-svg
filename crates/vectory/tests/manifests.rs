@@ -4,6 +4,9 @@
 use std::fs;
 use std::path::PathBuf;
 
+/// Crates that are published, so docs.rs will have a page for them.
+const PUBLISHED: [&str; 4] = ["vectory", "vectory-svg", "vectory-vim", "claricle-svg"];
+
 const CRATES: [&str; 5] = [
     "vectory",
     "vectory-svg",
@@ -21,14 +24,26 @@ fn manifest(name: &str) -> String {
 }
 
 #[test]
-fn every_crate_points_documentation_at_its_own_docs_rs_page() {
-    for name in CRATES {
+fn every_published_crate_points_documentation_at_its_own_docs_rs_page() {
+    for name in PUBLISHED {
         let expected = format!("documentation = \"https://docs.rs/{name}\"");
         assert!(
             manifest(name).lines().any(|line| line.trim() == expected),
             "{name}: Cargo.toml has no `{expected}`"
         );
     }
+}
+
+#[test]
+fn the_unpublished_wasm_crate_has_no_documentation_url() {
+    let text = manifest("vectory-wasm");
+    assert!(text.lines().any(|line| line.trim() == "publish = false"));
+    assert!(
+        !text
+            .lines()
+            .any(|line| line.trim_start().starts_with("documentation")),
+        "vectory-wasm is publish = false, so docs.rs will never have a page for it"
+    );
 }
 
 #[test]
