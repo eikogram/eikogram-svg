@@ -21,6 +21,19 @@ fn fixture_counters_match_the_golden() {
 }
 
 #[test]
+fn the_golden_counts_fixture_text_as_supported() {
+    let golden: Value =
+        serde_json::from_str(include_str!("fixtures/coverage.json")).expect("valid golden JSON");
+    let unsupported = golden["files"]
+        .as_array()
+        .and_then(|files| files.iter().find(|file| file["path"] == "unsupported.svg"))
+        .expect("unsupported.svg is in the golden");
+    let elements = &unsupported["counts"]["elements"];
+    assert_eq!(elements["supported"]["text"], 1);
+    assert!(elements["unknown"].get("text").is_none());
+}
+
+#[test]
 fn typed_elements_have_exactly_one_status() {
     let mut root = SvgNode::new(SvgElementName::Svg);
     for name in TYPED_ELEMENTS.iter().copied().filter(|name| *name != "svg") {
@@ -129,11 +142,40 @@ fn element_support_depends_only_on_the_name() {
             },
             "elements": {
                 "partly_supported": { "title": 1 },
-                "supported": { "svg": 2 },
-                "unknown": { "text": 1 },
+                "supported": { "svg": 2, "text": 1 },
+                "unknown": {},
             },
         })
     );
+}
+
+#[test]
+fn text_and_tspan_are_counted_as_typed_elements() {
+    let document = SvgDocument::parse(
+        r#"<svg><text x="1 2" y="3">a <tspan dy="1">b</tspan><tspan rotate="5">c</tspan></text></svg>"#,
+    )
+    .expect("valid SVG");
+    assert_eq!(
+        counters(&document),
+        serde_json::json!({
+            "attributes": {
+                "partly_supported": {},
+                "supported": { "dy": 1, "x": 1, "y": 1 },
+                "unknown": { "rotate": 1 },
+            },
+            "elements": {
+                "partly_supported": {},
+                "supported": { "svg": 1, "text": 1, "tspan": 2 },
+                "unknown": {},
+            },
+        })
+    );
+    let report = vectory_svg::coverage::report(&document);
+    assert_eq!(report.element_count, 4);
+    assert_eq!(report.typed_element_count, 4);
+    assert!(report.untyped_elements.is_empty());
+    assert!(TYPED_ELEMENTS.contains(&"text"));
+    assert!(TYPED_ELEMENTS.contains(&"tspan"));
 }
 
 #[test]

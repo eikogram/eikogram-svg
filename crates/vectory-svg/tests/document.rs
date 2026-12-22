@@ -4,8 +4,8 @@ mod common;
 
 use vectory_svg::coverage;
 use vectory_svg::{
-    Attribute, AttributeValue, Length, SvgDocument, SvgElementName, SvgError, SvgNode, TransformOp,
-    Unit, ViewBox,
+    Attribute, AttributeValue, Length, SvgDocument, SvgElementName, SvgError, SvgNode, TextRun,
+    TransformOp, Unit, ViewBox,
 };
 
 #[test]
@@ -98,10 +98,8 @@ fn unknown_elements_keep_their_name() {
         .collect::<Vec<_>>();
     assert!(names.contains(&SvgElementName::Style));
     assert!(!names.contains(&SvgElementName::Other("style".to_string())));
-    assert!(
-        names.contains(&SvgElementName::Other("text".to_string())),
-        "{names:?}"
-    );
+    assert!(names.contains(&SvgElementName::Text), "{names:?}");
+    assert!(!names.contains(&SvgElementName::Other("text".to_string())));
     assert!(names.contains(&SvgElementName::Other("foreignObject".to_string())));
     assert!(names.contains(&SvgElementName::Other("animate".to_string())));
 }
@@ -486,7 +484,7 @@ fn coverage_counts_typed_and_untyped_content() {
     );
     assert!(!report.is_fully_typed());
     assert_eq!(report.shape_count, 2);
-    assert_eq!(report.untyped_elements.get("text"), Some(&1));
+    assert_eq!(report.untyped_elements.get("text"), None);
     assert_eq!(report.untyped_elements.get("foreignObject"), Some(&1));
     assert_eq!(report.untyped_elements.get("animate"), Some(&1));
     // Attributes the model has a name for are typed, whichever element they
@@ -500,7 +498,7 @@ fn coverage_counts_typed_and_untyped_content() {
 
 #[test]
 fn the_coverage_tables_agree_with_the_parsers() {
-    assert_eq!(coverage::TYPED_ELEMENTS.len(), 15);
+    assert_eq!(coverage::TYPED_ELEMENTS.len(), 17);
     assert_eq!(coverage::SHAPE_ELEMENTS.len(), 7);
     assert_eq!(coverage::PATH_COMMAND_LETTERS.len(), 20);
     assert_eq!(coverage::TRANSFORM_FUNCTIONS.len(), 6);
@@ -541,4 +539,180 @@ fn the_error_messages_name_the_attribute_and_offset() {
     assert!(error.to_string().contains("does not accept 2 arguments"));
     let error = SvgDocument::parse("<g/>").unwrap_err();
     assert!(error.to_string().contains("not `svg`"));
+}
+
+/// A `text` element with positioning lists on itself and its spans, and
+/// character data before, between, and after the spans.
+const MIXED_TEXT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg">
+  <text x="10 20, 30" y="5" dx="1em" dy="-2 0.5">Hello <tspan dy="3px">bright</tspan> <tspan>world</tspan>!</text>
+</svg>"#;
+
+fn run(position: usize, text: &str) -> TextRun {
+    TextRun {
+        position,
+        text: text.to_string(),
+    }
+}
+
+#[test]
+fn text_and_tspan_are_typed_with_length_lists_and_ordered_runs() {
+    let document = SvgDocument::parse(MIXED_TEXT).expect("document parses");
+    let text = &document.root.children[0];
+    assert_eq!(text.name, SvgElementName::Text);
+    assert_eq!(
+        text.attribute(Attribute::X),
+        Some(&AttributeValue::LengthList(vec![
+            Length::user_units(10.0),
+            Length::user_units(20.0),
+            Length::user_units(30.0),
+        ]))
+    );
+    assert_eq!(
+        text.attribute(Attribute::Y),
+        Some(&AttributeValue::LengthList(vec![Length::user_units(5.0)]))
+    );
+    assert_eq!(
+        text.attribute(Attribute::Dx),
+        Some(&AttributeValue::LengthList(vec![Length::new(
+            1.0,
+            Unit::Em
+        )]))
+    );
+    assert_eq!(
+        text.attribute(Attribute::Dy),
+        Some(&AttributeValue::LengthList(vec![
+            Length::user_units(-2.0),
+            Length::user_units(0.5),
+        ]))
+    );
+    assert_eq!(text.text, None);
+    assert_eq!(
+        text.text_runs,
+        vec![run(0, "Hello "), run(1, " "), run(2, "!")]
+    );
+
+    let spans = text
+        .children
+        .iter()
+        .map(|span| span.name.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(spans, vec![SvgElementName::Tspan, SvgElementName::Tspan]);
+    let bright = &text.children[0];
+    assert_eq!(
+        bright.attribute(Attribute::Dy),
+        Some(&AttributeValue::LengthList(vec![Length::new(
+            3.0,
+            Unit::Px
+        )]))
+    );
+    assert_eq!(bright.text_runs, vec![run(0, "bright")]);
+    assert_eq!(text.children[1].text_runs, vec![run(0, "world")]);
+    let spoken = text
+        .text_runs
+        .iter()
+        .map(|run| match text.children.get(run.position) {
+            Some(span) => format!("{}{}", run.text, span.text_runs[0].text),
+            None => run.text.clone(),
+        })
+        .collect::<String>();
+    assert_eq!(spoken, "Hello bright world!");
+}
+
+#[test]
+fn text_is_serialized_inline_and_idempotently() {
+    let document = SvgDocument::parse(MIXED_TEXT).expect("document parses");
+    let expected = concat!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\">\n",
+        "  <text x=\"10 20 30\" y=\"5\" dx=\"1em\" dy=\"-2 0.5\">",
+        "Hello <tspan dy=\"3px\">bright</tspan> <tspan>world</tspan>!</text>\n",
+        "</svg>\n",
+    );
+    let once = document.to_string();
+    assert_eq!(once, expected);
+    let reparsed = SvgDocument::parse(&once).expect("serialized text reparses");
+    assert_eq!(reparsed, document);
+    assert_eq!(reparsed.to_string(), once);
+}
+
+#[test]
+fn whitespace_entities_and_comments_inside_text_survive_a_round_trip() {
+    let document = SvgDocument::parse(concat!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"><g><text>\n",
+        "    a &amp; b<!-- note --><![CDATA[ <c>]]>\n",
+        "    <tspan>one</tspan>\n",
+        "  </text></g><text x=\"\"/></svg>",
+    ))
+    .expect("document parses");
+    let text = &document.root.children[0].children[0];
+    assert_eq!(
+        text.text_runs,
+        vec![run(0, "\n    a & b <c>\n    "), run(1, "\n  ")]
+    );
+    let empty = &document.root.children[1];
+    assert_eq!(empty.name, SvgElementName::Text);
+    assert_eq!(empty.attribute(Attribute::X), Some(&AttributeValue::Empty));
+    assert!(empty.text_runs.is_empty());
+
+    let expected = concat!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\">\n",
+        "  <g>\n",
+        "    <text>\n",
+        "    a &amp; b &lt;c&gt;\n",
+        "    <tspan>one</tspan>\n",
+        "  </text>\n",
+        "  </g>\n",
+        "  <text x=\"\"/>\n",
+        "</svg>\n",
+    );
+    let once = document.to_string();
+    assert_eq!(once, expected);
+    let reparsed = SvgDocument::parse(&once).expect("serialized text reparses");
+    assert_eq!(reparsed, document);
+    assert_eq!(reparsed.to_string(), once);
+}
+
+#[test]
+fn a_text_element_built_by_hand_serializes_and_parses_back() {
+    let mut span = SvgNode::new(SvgElementName::Tspan);
+    span.text_runs.push(run(0, "b"));
+    let mut text = SvgNode::with_attribute(
+        SvgElementName::Text,
+        Attribute::X,
+        AttributeValue::LengthList(vec![Length::user_units(1.0), Length::new(2.0, Unit::Mm)]),
+    );
+    text.push_child(span);
+    text.text_runs = vec![run(0, "a "), run(1, " c")];
+    let mut root = SvgNode::new(SvgElementName::Svg);
+    root.push_child(text);
+    let document = SvgDocument::new(root);
+
+    let once = document.to_string();
+    assert!(
+        once.contains("<text x=\"1 2mm\">a <tspan>b</tspan> c</text>"),
+        "{once}"
+    );
+    let reparsed = SvgDocument::parse(&once).expect("serialized text reparses");
+    assert_eq!(reparsed, document);
+    assert_eq!(reparsed.to_string(), once);
+}
+
+#[test]
+fn text_positioning_lists_are_validated() {
+    for list in ["10,", "10px20", "1 , , 2", "a"] {
+        let xml = format!(r#"<svg><text x="{list}">t</text></svg>"#);
+        assert!(
+            matches!(
+                SvgDocument::parse(&xml),
+                Err(SvgError::Numeric {
+                    attribute: Attribute::X,
+                    ..
+                })
+            ),
+            "`{list}` should not parse"
+        );
+    }
+    // Outside text, `x` is still a single length.
+    assert!(SvgDocument::parse(r#"<svg><rect x="1 2"/></svg>"#).is_err());
 }

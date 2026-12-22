@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
         with:
-          repository: claricle/vectory-testsuite
+          repository: eikogram/eikogram-svg-testsuite
           path: vectory-testsuite
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -69,17 +69,6 @@ jobs:
       - name: Publish dry-run in dependency order
         run: cargo publish --workspace --dry-run --allow-dirty
 
-  msrv:
-    name: Check on the minimum Rust version
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-      # Keep this version equal to rust-version in the workspace Cargo.toml.
-      - uses: dtolnay/rust-toolchain@1.88
-      - run: cargo check --workspace
-
   wasm:
     name: Build for the browser target
     runs-on: ubuntu-latest
@@ -95,3 +84,30 @@ jobs:
         run: rustup target add wasm32-unknown-unknown
       - name: Build the workspace
         run: cargo build --target wasm32-unknown-unknown --workspace
+
+  msrv:
+    name: Minimum supported Rust version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      # Keep this toolchain equal to rust-version in Cargo.toml. It proves the
+      # published crates build on the oldest compiler the manifests promise.
+      - uses: dtolnay/rust-toolchain@1.88
+      - name: Check the publishable crates
+        run: cargo check -p vectory -p vectory-svg -p vectory-vim -p claricle-svg --all-features
+
+  package:
+    name: Package dry-run
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      # Packages every publishable crate (vectory-wasm is publish = false) the
+      # way crates.io would receive it. --no-verify skips the rebuild from the
+      # tarball; the manifests, readme and file lists are still checked.
+      - name: Package the workspace
+        run: cargo package --workspace --no-verify

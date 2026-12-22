@@ -7,11 +7,11 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-readme = "../../README.md"
-rust-version.workspace = true
 documentation = "https://docs.rs/vectory"
-keywords = ["svg", "vector", "conversion", "graphics", "interchange"]
-categories = ["graphics", "parser-implementations"]
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+rust-version.workspace = true
 # benches/gate.rs is a module of the pipeline bench, not a bench of its own.
 autobenches = false
 

@@ -7,11 +7,11 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-readme = "../../README.md"
-rust-version.workspace = true
 documentation = "https://docs.rs/vectory-svg"
-keywords = ["svg", "parser", "path", "transform", "graphics"]
-categories = ["graphics", "parser-implementations"]
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+rust-version.workspace = true
 
 [features]
 serde = ["dep:serde"]
