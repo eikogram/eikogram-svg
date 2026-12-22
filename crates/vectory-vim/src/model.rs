@@ -319,7 +319,10 @@ pub enum Paint {
     /// A solid color in the CSS color space its source wrote, such as `oklch()`
     /// or `color(display-p3 …)`, kept with its components rather than rounded
     /// to sRGB bytes.
-    Css(CssColor),
+    ///
+    /// Boxed so the rare wide color does not grow every `Paint`, and with it
+    /// every style in a drawing.
+    Css(Box<CssColor>),
     /// A reference to a paint server, written as it was in the source, `#name`
     /// for a fragment.
     ///

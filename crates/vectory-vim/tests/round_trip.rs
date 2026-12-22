@@ -967,17 +967,28 @@ fn non_srgb_paints_round_trip_without_a_loss() {
     let style = &drawing.shapes[0].style;
     assert_eq!(
         style.fill,
-        Some(vectory_vim::Paint::Css(vectory_vim::CssColor::new(
+        Some(vectory_vim::Paint::Css(Box::new(vectory_vim::CssColor::new(
             vectory_vim::ColorSpace::Oklch,
             [0.7, 0.15, 30.0],
             1.0
-        )))
+        ))))
     );
     let text = vectory_vim::to_svg(&drawing).to_string();
     assert!(text.contains("fill=\"oklch(0.7 0.15 30)\""), "{text}");
     assert!(
         text.contains("stroke=\"color(display-p3 1 0.5 0 / 0.5)\""),
         "{text}"
+    );
+}
+
+#[test]
+fn a_paint_stays_no_larger_than_a_string_and_a_tag() {
+    // A wide color held inline would grow every style in a drawing, and the
+    // memory baseline with it.
+    assert!(
+        std::mem::size_of::<vectory_vim::Paint>() <= 32,
+        "Paint is {} bytes",
+        std::mem::size_of::<vectory_vim::Paint>()
     );
 }
 

@@ -888,7 +888,7 @@ fn parse_paint(text: &str) -> Option<Paint> {
         Some(color) => Some(Paint::Color(color)),
         // Every other form is a function; skipping plain words keeps a
         // rejected keyword from costing a second parse.
-        None if trimmed.contains('(') => parse_css_color(trimmed).map(Paint::Css),
+        None if trimmed.contains('(') => parse_css_color(trimmed).map(|color| Paint::Css(Box::new(color))),
         None => None,
     }
 }
