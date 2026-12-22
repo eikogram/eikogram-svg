@@ -123,6 +123,39 @@ fn white_space_collapses_as_css_normal_white_space() {
 }
 
 #[test]
+fn a_positioned_tspan_holding_only_a_space_keeps_its_position() {
+    let (drawing, losses) = vectory_vim::from_svg_str(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+  <text x="1" y="2">a<tspan x="50"> </tspan>b</text>
+  <text x="1" y="5">c<tspan x="60"> </tspan></text>
+</svg>"#,
+    )
+    .expect("document converts");
+    assert!(losses.is_empty(), "{losses:?}");
+    // The space is placed at x=50, and "b" continues from there.
+    let text = text_of(&drawing.shapes[0]);
+    let runs: Vec<_> = text
+        .runs
+        .iter()
+        .map(|run| (run.content.as_str(), run.x, run.y))
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            ("a", Some(1.0), Some(2.0)),
+            (" ", Some(50.0), None),
+            ("b", None, None),
+        ]
+    );
+    // A trailing space draws nothing, so no empty run is left behind.
+    assert_eq!(contents(text_of(&drawing.shapes[1])), ["c"]);
+
+    let emitted = vectory_vim::to_svg_string(&drawing);
+    let (again, _) = vectory_vim::from_svg_str(&emitted).expect("emitted SVG converts");
+    assert_eq!(again, drawing, "{emitted}");
+}
+
+#[test]
 fn per_character_positions_beyond_the_first_are_reported() {
     let (drawing, losses) = vectory_vim::from_svg_str(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20">

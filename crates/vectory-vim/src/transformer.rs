@@ -102,6 +102,11 @@ struct Position {
 }
 
 impl Position {
+    /// Returns `true` when any value was set by the source.
+    fn is_declared(self) -> bool {
+        self.x.is_some() || self.y.is_some() || self.dx.is_some() || self.dy.is_some()
+    }
+
     /// This position, with `outer` filling the values it leaves unset.
     fn or(self, outer: Self) -> Self {
         Self {
@@ -504,9 +509,15 @@ impl<'d> Converter<'d> {
         };
         let mut runs = Vec::new();
         self.text_runs(node, &style, &text_style, Some(start), &mut runs);
-        if let Some(last) = runs.last_mut() {
+        // The text's trailing space draws nothing; a run left empty by that,
+        // such as a positioned lone space, goes with it.
+        while let Some(last) = runs.last_mut() {
             let kept = last.content.trim_end_matches(' ').len();
             last.content.truncate(kept);
+            if !last.content.is_empty() {
+                break;
+            }
+            runs.pop();
         }
         let transform = frame.transform.multiply(self.local_transform(node));
         self.attribute_losses(node);
@@ -1196,7 +1207,10 @@ fn push_characters(
     if content.is_empty() {
         return;
     }
-    if content == " " {
+    // A lone space with no declared position joins the run before it; one a
+    // tspan positioned keeps that position as a run of its own.
+    let declared = pending.is_some_and(Position::is_declared);
+    if content == " " && !declared {
         if let Some(last) = runs.last_mut() {
             last.content.push(' ');
         }
