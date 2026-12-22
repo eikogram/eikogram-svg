@@ -954,6 +954,33 @@ fn a_paint_reference_is_carried_and_reported() {
     assert!(text.contains("fill=\"url(#g)\""), "{text}");
 }
 
+#[test]
+fn non_srgb_paints_round_trip_without_a_loss() {
+    let document = SvgDocument::parse(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10">
+  <rect width="1" height="1" fill="oklch(0.7 0.15 30)" stroke="color(display-p3 1 0.5 0 / 0.5)"/>
+</svg>"#,
+    )
+    .expect("document parses");
+    let (drawing, losses) = vectory_vim::from_svg(&document).expect("document converts");
+    assert!(losses.is_empty(), "{losses:?}");
+    let style = &drawing.shapes[0].style;
+    assert_eq!(
+        style.fill,
+        Some(vectory_vim::Paint::Css(vectory_vim::CssColor::new(
+            vectory_vim::ColorSpace::Oklch,
+            [0.7, 0.15, 30.0],
+            1.0
+        )))
+    );
+    let text = vectory_vim::to_svg(&drawing).to_string();
+    assert!(text.contains("fill=\"oklch(0.7 0.15 30)\""), "{text}");
+    assert!(
+        text.contains("stroke=\"color(display-p3 1 0.5 0 / 0.5)\""),
+        "{text}"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // References and metadata
 

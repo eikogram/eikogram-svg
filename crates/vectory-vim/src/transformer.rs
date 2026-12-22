@@ -24,7 +24,7 @@ use vectory_svg::{
 };
 
 use crate::capability::{attribute_support, element_support};
-use crate::color::parse_color;
+use crate::color::{parse_color, parse_css_color};
 use crate::error::VimError;
 use crate::ledger::{Ledger, LossKind};
 use crate::model::{Drawing, FillRule, Geometry, Linecap, Linejoin, Paint, Shape, Style};
@@ -882,7 +882,15 @@ fn parse_paint(text: &str) -> Option<Paint> {
         }
         return Some(Paint::Uri(reference.to_string()));
     }
-    parse_color(trimmed).map(Paint::Color)
+    // Colors the sRGB parser reads keep their 8-bit form; the rest keep the
+    // space they were written in.
+    match parse_color(trimmed) {
+        Some(color) => Some(Paint::Color(color)),
+        // Every other form is a function; skipping plain words keeps a
+        // rejected keyword from costing a second parse.
+        None if trimmed.contains('(') => parse_css_color(trimmed).map(Paint::Css),
+        None => None,
+    }
 }
 
 /// Parses an opacity: a number in `0..=1` or a percentage, clamped.

@@ -60,7 +60,7 @@ pub mod model;
 pub mod receipts;
 pub mod transformer;
 
-pub use color::Color;
+pub use color::{Color, ColorSpace, CssColor};
 pub use error::VimError;
 pub use ledger::{Ledger, Loss, LossKind};
 pub use model::{Drawing, FillRule, Geometry, Linecap, Linejoin, Paint, Shape, Style};
