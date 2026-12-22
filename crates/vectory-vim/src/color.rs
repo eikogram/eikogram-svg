@@ -1229,7 +1229,9 @@ const COMPONENT_LIMIT: f64 = 1e100;
 /// Scales the values together so the largest magnitude is at most
 /// [`COMPONENT_LIMIT`], keeping their ratios.
 fn bound<const N: usize>(values: [f64; N]) -> [f64; N] {
-    let largest = values.iter().fold(0.0_f64, |largest, value| largest.max(value.abs()));
+    let largest = values
+        .iter()
+        .fold(0.0_f64, |largest, value| largest.max(value.abs()));
     if largest > COMPONENT_LIMIT {
         values.map(|value| value / largest * COMPONENT_LIMIT)
     } else {
