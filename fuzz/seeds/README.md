@@ -1,6 +1,6 @@
 # Fuzz seeds
 
-Run from the repository root with a checkout of `claricle/vectory-testsuite`
+Run from the repository root with a checkout of `eikogram/eikogram-svg-testsuite`
 (the same corpus used by the conformance CI):
 
 ```sh
