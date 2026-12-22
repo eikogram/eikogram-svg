@@ -6,9 +6,9 @@
   "author": "Ribose Inc. <open.source@ribose.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/eikogram/vectory-rs.git"
+    "url": "git+https://github.com/eikogram/eikogram-svg.git"
   },
-  "homepage": "https://github.com/eikogram/vectory-rs",
+  "homepage": "https://github.com/eikogram/eikogram-svg",
   "keywords": ["svg", "vector", "wasm", "vim"],
   "type": "commonjs",
   "main": "node/vectory_wasm.js",
