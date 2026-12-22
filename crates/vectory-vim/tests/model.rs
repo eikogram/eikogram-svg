@@ -173,6 +173,29 @@ fn per_character_positions_beyond_the_first_are_reported() {
 }
 
 #[test]
+fn a_symbol_font_reaches_its_text_and_is_not_reported() {
+    let (drawing, losses) = vectory_vim::from_svg_str(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">
+  <symbol id="s" font-family="Helvetica" font-size="40" font-weight="bold" font-style="italic" text-anchor="end"><text x="1" y="2">sym</text></symbol>
+  <use href="#s"/>
+</svg>"##,
+    )
+    .expect("document converts");
+    let text = text_of(&drawing.shapes[0]);
+    let style = &text.runs[0].text_style;
+    assert_eq!(style.font_family.as_deref(), Some("Helvetica"));
+    assert_eq!(style.font_size, 40.0);
+    assert_eq!(style.font_weight, 700);
+    assert_eq!(style.font_style, FontStyle::Italic);
+    assert_eq!(style.text_anchor, TextAnchor::End);
+    let summary: Vec<_> = losses
+        .iter()
+        .map(|loss| (loss.kind, loss.subject.as_str()))
+        .collect();
+    assert_eq!(summary, [(LossKind::UnsupportedAttribute, "symbol@id")]);
+}
+
+#[test]
 fn text_survives_a_round_trip_through_svg() {
     let (drawing, _) = vectory_vim::from_svg_str(TEXT_FIXTURE).expect("fixture converts");
     let emitted = vectory_vim::to_svg_string(&drawing);

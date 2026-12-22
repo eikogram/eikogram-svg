@@ -110,7 +110,21 @@ fn text_semantics_is_partial_for_the_vim() {
     }
     assert_eq!(attribute_support("text", "transform"), Support::Full);
     assert_eq!(attribute_support("tspan", "transform"), Support::None);
-    assert_eq!(attribute_support("g", "font-family"), Support::Full);
+    for element in ["svg", "g", "use", "symbol"] {
+        for attribute in [
+            "font-family",
+            "font-size",
+            "font-weight",
+            "font-style",
+            "text-anchor",
+        ] {
+            assert_eq!(
+                attribute_support(element, attribute),
+                Support::Full,
+                "{element}@{attribute}"
+            );
+        }
+    }
     assert_eq!(attribute_support("rect", "font-family"), Support::None);
 }
 

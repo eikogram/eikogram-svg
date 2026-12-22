@@ -281,8 +281,9 @@ pub fn attribute_support(element: &str, attribute: &str) -> Support {
             | "tspan"
     );
     // Elements whose font properties reach text: the text content elements
-    // and the containers they inherit from.
-    let sets_font = matches!(element, "svg" | "g" | "use" | "text" | "tspan");
+    // and the containers they inherit from, including a `symbol` instantiated
+    // by `use`.
+    let sets_font = matches!(element, "svg" | "g" | "use" | "symbol" | "text" | "tspan");
     match attribute {
         "transform" if renders && element != "tspan" => Support::Full,
         "x" | "y" | "dx" | "dy" if matches!(element, "text" | "tspan") => Support::Full,
