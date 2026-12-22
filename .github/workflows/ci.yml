@@ -92,11 +92,22 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      # Cargo.lock is gitignored, so dependencies would resolve to their newest
+      # releases on every run, and one of them raising its own rust-version
+      # would fail this job for no fault of ours. Resolve with the stable cargo
+      # in its MSRV-aware mode, which prefers versions that fit rust-version in
+      # the manifests, then build with the old compiler.
+      - name: Resolve dependencies that fit the MSRV
+        run: cargo generate-lockfile
+        env:
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
       # Keep this toolchain equal to rust-version in Cargo.toml. It proves the
       # published crates build on the oldest compiler the manifests promise.
-      - uses: dtolnay/rust-toolchain@1.88
+      - name: Install the MSRV toolchain
+        run: rustup toolchain install 1.88 --profile minimal
       - name: Check the publishable crates
-        run: cargo check -p vectory -p vectory-svg -p vectory-vim -p claricle-svg --all-features
+        run: cargo +1.88 check -p vectory -p vectory-svg -p vectory-vim -p claricle-svg --all-features
 
   package:
     name: Package dry-run
