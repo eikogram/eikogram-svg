@@ -240,5 +240,5 @@ A weekly workflow runs both targets and uploads any crash artifact.
 
 ## Part of eikogram
 
-The Ruby libraries of the program live in the claricle organization, and the
+The Ruby libraries of the program live in the eikogram organization, and the
 program site is https://www.eikogram.org.

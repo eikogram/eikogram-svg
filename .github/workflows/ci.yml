@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
         with:
-          repository: claricle/vectory-testsuite
+          repository: eikogram/eikogram-svg-testsuite
           path: vectory-testsuite
       - uses: dtolnay/rust-toolchain@stable
         with:
