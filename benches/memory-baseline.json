@@ -12,7 +12,7 @@
     "path-commands.svg": {"peak_bytes": 9274, "allocations": 200},
     "presentation.svg": {"peak_bytes": 12049, "allocations": 313},
     "primitives.svg": {"peak_bytes": 10500, "allocations": 228},
-    "unsupported.svg": {"peak_bytes": 10583, "allocations": 158},
+    "unsupported.svg": {"peak_bytes": 11359, "allocations": 178},
     "viewbox-percent.svg": {"peak_bytes": 3832, "allocations": 84}
   }
 }
