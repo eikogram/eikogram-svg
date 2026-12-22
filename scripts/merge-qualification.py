@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Build the per-platform qualification record and merge the records.
 
-  merge-qualification.py record --target T --os OS --test-log F --test-status N
-        --receipts F --receipts-status N --node-status N --out qualification-T.json
+  merge-qualification.py record --target T --os OS --ref R --commit SHA
+        --test-log F --test-status N --receipts F --receipts-status N
+        --memory-status N --perf-status N --node-status N --out qualification-T.json
   merge-qualification.py merge --out qualification.json qualification-*.json
 
 `record` counts the results from the `cargo test` log, so the numbers in the
@@ -27,8 +28,12 @@ REQUIRED = {
     "failed": int,
     "ignored": int,
     "receipt_sha256": str,
+    "ref": str,
+    "commit": str,
     "tests_ok": bool,
     "receipts_ok": bool,
+    "memory_ok": bool,
+    "perf_ok": bool,
     "node_smoke_ok": bool,
     "ok": bool,
 }
@@ -72,11 +77,17 @@ def record(a):
         "failed": failed,
         "ignored": ignored,
         "receipt_sha256": digest,
+        "ref": a.ref,
+        "commit": a.commit,
         "tests_ok": a.test_status == 0 and failed == 0 and passed > 0,
         "receipts_ok": a.receipts_status == 0 and bool(digest),
+        "memory_ok": a.memory_status == 0,
+        "perf_ok": a.perf_status == 0,
         "node_smoke_ok": a.node_status == 0,
     }
-    data["ok"] = data["tests_ok"] and data["receipts_ok"] and data["node_smoke_ok"]
+    data["ok"] = all(
+        data[k] for k in ("tests_ok", "receipts_ok", "memory_ok", "perf_ok", "node_smoke_ok")
+    )
     write(a.out, data)
 
 
@@ -96,9 +107,13 @@ def merge(a):
     names = [t["target"] for t in targets]
     if len(set(names)) != len(names):
         sys.exit("merge-qualification: duplicate target")
+    if len({(t["ref"], t["commit"]) for t in targets}) != 1:
+        sys.exit("merge-qualification: records come from different refs or commits")
     write(
         a.out,
         {
+            "ref": targets[0]["ref"],
+            "commit": targets[0]["commit"],
             "targets": targets,
             "totals": {
                 "passed": sum(t["passed"] for t in targets),
@@ -114,9 +129,9 @@ def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("record")
-    for name in ("target", "os", "test-log", "receipts", "out"):
+    for name in ("target", "os", "test-log", "receipts", "ref", "commit", "out"):
         r.add_argument("--" + name, required=True)
-    for name in ("test-status", "receipts-status", "node-status"):
+    for name in ("test-status", "receipts-status", "memory-status", "perf-status", "node-status"):
         r.add_argument("--" + name, type=int, required=True)
     r.set_defaults(fn=record)
     m = sub.add_parser("merge")

@@ -1,0 +1,58 @@
+# Qualification report
+
+Each release is qualified on five platforms. The `qualify` workflow
+(`.github/workflows/qualify.yml`) runs on every `v*` tag and by hand
+(`workflow_dispatch`). On each platform it runs:
+
+1. `cargo test --workspace` (the pass, fail and ignored counts come from the
+   `test result:` lines of that log),
+2. the receipts example (`cargo run -p vectory-vim --example receipts`),
+3. the memory gate (`cargo run --release -p vectory --example memory -- --check`),
+4. the perf gate (`cargo bench -p vectory --bench pipeline`), and
+5. the Node package build and smoke test.
+
+Each platform writes `qualification-<target>.json`. The `merge` job combines
+them into `qualification.json`, uploads it as a workflow artifact, and on a tag
+attaches it to the GitHub release. The report is attached even when a platform
+failed, so a failure is visible.
+
+The perf gate only fails on the runner type its baseline was measured on
+(`ubuntu-latest`). On other platforms it prints the comparison and passes, so
+`perf_ok` there means "the benchmark ran", not "it is within the threshold".
+
+## `qualification.json`
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `ref` | string | Tag (or branch) the run was started from, for example `v0.2.0`. |
+| `commit` | string | Full SHA that was qualified. |
+| `targets` | array | One record per platform, sorted by `target`. |
+| `totals.passed` | integer | Sum of `passed` over all targets. |
+| `totals.failed` | integer | Sum of `failed` over all targets. |
+| `totals.targets` | integer | Number of records in `targets`. |
+| `ok` | boolean | `true` only when every target's `ok` is `true`. |
+
+## Target record (`qualification-<target>.json`)
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `target` | string | Platform id: `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` or `windows-x64`. Unique in a report. |
+| `os` | string | GitHub runner label used, for example `ubuntu-24.04-arm`. |
+| `toolchain` | string | Output of `rustc --version`, or `unknown`. |
+| `rust_host` | string | Host triple from `rustc -vV`, or `unknown`. Written by the script but not checked on merge. |
+| `passed` | integer | Tests that passed, summed over every test binary. |
+| `failed` | integer | Tests that failed. |
+| `ignored` | integer | Tests that were ignored. |
+| `receipt_sha256` | string | SHA-256 of the receipts file from this platform; empty when the receipts step failed. |
+| `ref` | string | As above. All records in one report must agree. |
+| `commit` | string | As above. All records in one report must agree. |
+| `tests_ok` | boolean | The test command succeeded, `failed` is 0 and `passed` is above 0. |
+| `receipts_ok` | boolean | The receipts example succeeded and produced a digest. |
+| `memory_ok` | boolean | The memory gate found every fixture within its threshold. |
+| `perf_ok` | boolean | The perf gate step succeeded (see the note above). |
+| `node_smoke_ok` | boolean | The Node package built and the smoke test passed. |
+| `ok` | boolean | `tests_ok`, `receipts_ok`, `memory_ok`, `perf_ok` and `node_smoke_ok` are all `true`. |
+
+`scripts/merge-qualification.py merge` rejects a record with a missing or
+mistyped required field (every field above except `rust_host`), duplicate
+targets, records with different `ref` or `commit`, and an empty list.

@@ -1,9 +1,12 @@
 name: qualify
 
-# Runs the test suite, the receipts and the Node smoke test on every OS/arch
-# and publishes one qualification-<target>.json per target plus the merged
-# qualification.json. Call it from a release workflow or run it by hand.
+# Runs the test suite, the receipts, the memory and perf gates and the Node
+# smoke test on every OS/arch and publishes one qualification-<target>.json per
+# target plus the merged qualification.json. On a release tag the merged file is
+# attached to the GitHub release. Run it by hand to try it on any branch.
 on:
+  push:
+    tags: ['v*']
   workflow_call:
   workflow_dispatch:
 
@@ -56,6 +59,20 @@ jobs:
         id: receipts
         continue-on-error: true
         run: cargo run -p vectory-vim --example receipts -- --out receipts-vectory.json
+      # Peak heap and allocations per fixture against benches/memory-baseline.json.
+      - name: Memory gate
+        id: memory
+        continue-on-error: true
+        run: cargo run --release -p vectory --example memory -- --check --out memory-measurement.json
+      # The perf gate fails only on the runner type the baseline was measured
+      # on; elsewhere it prints the comparison and passes, so a figure from
+      # another runner is recorded but never judged against it.
+      - name: Perf gate
+        id: perf
+        continue-on-error: true
+        env:
+          PERF_RUNNER: ${{ matrix.os }}
+        run: cargo bench -p vectory --bench pipeline -- --out perf-measurement.json
       - name: Build the Node package and run the smoke test
         id: node
         continue-on-error: true
@@ -70,14 +87,20 @@ jobs:
           RUNNER_OS_NAME: ${{ matrix.os }}
           TESTS: ${{ steps.tests.outcome }}
           RECEIPTS: ${{ steps.receipts.outcome }}
+          MEMORY: ${{ steps.memory.outcome }}
+          PERF: ${{ steps.perf.outcome }}
           NODE: ${{ steps.node.outcome }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
         run: |
           status() { if [ "$1" = success ]; then echo 0; else echo 1; fi; }
           touch test.log receipts-vectory.json
           python3 scripts/merge-qualification.py record \
             --target "$TARGET" --os "$RUNNER_OS_NAME" \
+            --ref "$REF_NAME" --commit "$SHA" \
             --test-log test.log --test-status "$(status "$TESTS")" \
             --receipts receipts-vectory.json --receipts-status "$(status "$RECEIPTS")" \
+            --memory-status "$(status "$MEMORY")" --perf-status "$(status "$PERF")" \
             --node-status "$(status "$NODE")" \
             --out "qualification-$TARGET.json"
       - uses: actions/upload-artifact@v4
@@ -86,7 +109,7 @@ jobs:
           name: qualification-${{ matrix.target }}
           path: qualification-${{ matrix.target }}.json
       - name: Fail the job when a step failed
-        if: steps.tests.outcome != 'success' || steps.receipts.outcome != 'success' || steps.node.outcome != 'success'
+        if: steps.tests.outcome != 'success' || steps.receipts.outcome != 'success' || steps.memory.outcome != 'success' || steps.perf.outcome != 'success' || steps.node.outcome != 'success'
         run: exit 1
 
   merge:
@@ -109,3 +132,28 @@ jobs:
         with:
           name: qualification
           path: qualification.json
+
+  # Only on a release tag: attach the merged file to the GitHub release,
+  # creating the release if the tag has none yet. The file is attached even
+  # when a platform failed, so the report shows the failure.
+  release:
+    name: Attach qualification.json to the release
+    needs: merge
+    if: github.ref_type == 'tag' && always() && needs.merge.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: qualification
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            gh release create "$TAG" --repo "$REPO" --title "$TAG" --notes "Qualification report for $TAG."
+          fi
+          gh release upload "$TAG" qualification.json --repo "$REPO" --clobber
