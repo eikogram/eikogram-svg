@@ -549,10 +549,20 @@ fn hsl_and_hwb_with_a_none_component_take_parse_colors_answer() {
         "hwb(0 none none)",
     ] {
         let expected = parse_color(text).unwrap_or_else(|| panic!("`{text}` should parse"));
-        assert_eq!(parse_css_color(text), Some(CssColor::from(expected)), "`{text}`");
+        assert_eq!(
+            parse_css_color(text),
+            Some(CssColor::from(expected)),
+            "`{text}`"
+        );
     }
-    assert_eq!(parse_css_color("hwb(none 0% 0%)"), Some(CssColor::from(rgb(255, 0, 0))));
-    assert_eq!(parse_css_color("hsl(0 none 50%)"), Some(CssColor::from(rgb(128, 128, 128))));
+    assert_eq!(
+        parse_css_color("hwb(none 0% 0%)"),
+        Some(CssColor::from(rgb(255, 0, 0)))
+    );
+    assert_eq!(
+        parse_css_color("hsl(0 none 50%)"),
+        Some(CssColor::from(rgb(128, 128, 128)))
+    );
 }
 
 #[test]
@@ -576,18 +586,31 @@ fn very_large_components_convert_to_finite_srgb() {
     ] {
         let color = parse_css_color(text).unwrap_or_else(|| panic!("`{text}` should parse"));
         let srgb = color.to_srgb();
-        assert!(srgb.iter().all(|value| value.is_finite()), "`{text}` gave {srgb:?}");
+        assert!(
+            srgb.iter().all(|value| value.is_finite()),
+            "`{text}` gave {srgb:?}"
+        );
     }
     // Every very large color along one direction clamps to the same sRGB.
     for group in [
         ["lab(50 1e103 0)", "lab(50 1e200 0)", "lab(50 1e308 0)"],
-        ["oklab(0.5 1e103 0)", "oklab(0.5 1e200 0)", "oklab(0.5 1e308 0)"],
+        [
+            "oklab(0.5 1e103 0)",
+            "oklab(0.5 1e200 0)",
+            "oklab(0.5 1e308 0)",
+        ],
         ["lch(50 1e110 0)", "lch(50 1e200 0)", "lch(50 1e308 0)"],
     ] {
         let colors = group.map(|text| parse_css_color(text).unwrap().to_color());
-        assert!(colors.iter().all(|color| *color == colors[0]), "{group:?} gave {colors:?}");
+        assert!(
+            colors.iter().all(|color| *color == colors[0]),
+            "{group:?} gave {colors:?}"
+        );
     }
-    assert_eq!(parse_css_color("lab(50 1e308 0)").unwrap().to_color(), rgb(255, 0, 255));
+    assert_eq!(
+        parse_css_color("lab(50 1e308 0)").unwrap().to_color(),
+        rgb(255, 0, 255)
+    );
 }
 
 #[test]
@@ -621,7 +644,10 @@ fn constructed_colors_with_huge_components_convert_to_finite_srgb() {
         CssColor::new(ColorSpace::Srgb, [1e308, -1e308, 1e308], 1.0),
     ] {
         let srgb = color.to_srgb();
-        assert!(srgb.iter().all(|value| value.is_finite()), "{color:?} gave {srgb:?}");
+        assert!(
+            srgb.iter().all(|value| value.is_finite()),
+            "{color:?} gave {srgb:?}"
+        );
     }
     // A huge lightness is far brighter than white, not black.
     assert_eq!(
