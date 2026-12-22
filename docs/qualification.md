@@ -16,9 +16,12 @@ them into `qualification.json`, uploads it as a workflow artifact, and on a tag
 attaches it to the GitHub release. The report is attached even when a platform
 failed, so a failure is visible.
 
-The perf gate only fails on the runner type its baseline was measured on
-(`ubuntu-latest`). On other platforms it prints the comparison and passes, so
-`perf_ok` there means "the benchmark ran", not "it is within the threshold".
+The perf gate only judges a run when the runner label recorded in
+`benches/baseline.json` (`runner`) equals the label of the runner (`os`). At the
+time of writing the committed baseline comes from a local Mac
+(`macos-arm64-local`), which is not a CI label, so no platform is enforced.
+Where that happens `perf_ok` means "the benchmark ran" and `perf_enforced` is
+`false`. Read `perf_ok` as a threshold result only when `perf_enforced` is `true`.
 
 ## `qualification.json`
 
@@ -30,7 +33,8 @@ The perf gate only fails on the runner type its baseline was measured on
 | `totals.passed` | integer | Sum of `passed` over all targets. |
 | `totals.failed` | integer | Sum of `failed` over all targets. |
 | `totals.targets` | integer | Number of records in `targets`. |
-| `ok` | boolean | `true` only when every target's `ok` is `true`. |
+| `missing_targets` | array of strings | Expected targets (the five ids below) that have no record, for example because a runner was cancelled. |
+| `ok` | boolean | `true` only when `missing_targets` is empty and every target's `ok` is `true`. |
 
 ## Target record (`qualification-<target>.json`)
 
@@ -50,9 +54,11 @@ The perf gate only fails on the runner type its baseline was measured on
 | `receipts_ok` | boolean | The receipts example succeeded and produced a digest. |
 | `memory_ok` | boolean | The memory gate found every fixture within its threshold. |
 | `perf_ok` | boolean | The perf gate step succeeded (see the note above). |
+| `perf_enforced` | boolean | The baseline's runner label equals `os`, so `perf_ok` is a threshold result. Does not affect `ok`. |
 | `node_smoke_ok` | boolean | The Node package built and the smoke test passed. |
 | `ok` | boolean | `tests_ok`, `receipts_ok`, `memory_ok`, `perf_ok` and `node_smoke_ok` are all `true`. |
 
 `scripts/merge-qualification.py merge` rejects a record with a missing or
 mistyped required field (every field above except `rust_host`), duplicate
-targets, records with different `ref` or `commit`, and an empty list.
+targets, records with different `ref` or `commit`, and an empty list. A report
+with fewer than the five expected targets is written with `ok: false`.

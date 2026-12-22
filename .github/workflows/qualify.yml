@@ -64,9 +64,9 @@ jobs:
         id: memory
         continue-on-error: true
         run: cargo run --release -p vectory --example memory -- --check --out memory-measurement.json
-      # The perf gate fails only on the runner type the baseline was measured
-      # on; elsewhere it prints the comparison and passes, so a figure from
-      # another runner is recorded but never judged against it.
+      # The perf gate fails only when benches/baseline.json was measured on this
+      # runner label; otherwise it prints the comparison and passes. The record
+      # keeps that as perf_enforced.
       - name: Perf gate
         id: perf
         continue-on-error: true
@@ -95,12 +95,18 @@ jobs:
         run: |
           status() { if [ "$1" = success ]; then echo 0; else echo 1; fi; }
           touch test.log receipts-vectory.json
+          # The perf gate judges a run only when the committed baseline was
+          # measured on this runner label (the bench prints a warning and passes
+          # otherwise). Record which case this was.
+          baseline_runner=$(sed -n 's/.*"runner": *"\([^"]*\)".*/\1/p' benches/baseline.json | head -n 1)
+          enforced=0
+          if [ "$baseline_runner" = "$RUNNER_OS_NAME" ]; then enforced=1; fi
           python3 scripts/merge-qualification.py record \
             --target "$TARGET" --os "$RUNNER_OS_NAME" \
             --ref "$REF_NAME" --commit "$SHA" \
             --test-log test.log --test-status "$(status "$TESTS")" \
             --receipts receipts-vectory.json --receipts-status "$(status "$RECEIPTS")" \
-            --memory-status "$(status "$MEMORY")" --perf-status "$(status "$PERF")" \
+            --memory-status "$(status "$MEMORY")" --perf-status "$(status "$PERF")" --perf-enforced "$enforced" \
             --node-status "$(status "$NODE")" \
             --out "qualification-$TARGET.json"
       - uses: actions/upload-artifact@v4
@@ -124,6 +130,8 @@ jobs:
           pattern: qualification-*
           path: records
           merge-multiple: true
+      - name: Run the merge script specs
+        run: python3 scripts/test_merge_qualification.py
       - name: Merge the records
         run: python3 scripts/merge-qualification.py merge --out qualification.json records/qualification-*.json
       - name: Check the merged file is JSON
