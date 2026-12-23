@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120" viewBox="0 0 200 120">
+  <title>Text</title>
+  <text><tspan x="10" y="20">plain text</tspan></text>
+  <text fill="#336699"><tspan x="10" y="40" font-family="Helvetica, sans-serif" font-size="14" font-weight="700" font-style="italic" text-anchor="middle">styled </tspan><tspan font-family="Helvetica, sans-serif" font-size="14" font-style="italic" text-anchor="middle" fill="#ff0000">inner &amp; &lt;escaped&gt;</tspan><tspan font-family="Helvetica, sans-serif" font-size="14" font-weight="700" font-style="italic" text-anchor="middle"> tail</tspan></text>
+  <g fill="#008000">
+    <text><tspan x="5" y="60" dx="2" dy="3" font-size="12">grouped </tspan><tspan x="50" y="70" dy="-1" font-size="12">moved</tspan></text>
+  </g>
+  <text transform="matrix(0.8660254037844387,0.49999999999999994,-0.49999999999999994,0.8660254037844387,63.397459621556116,-36.60254037844388)"><tspan x="100" y="100">rotated</tspan></text>
+  <text><tspan x="6" y="7">shifted</tspan></text>
+</svg>

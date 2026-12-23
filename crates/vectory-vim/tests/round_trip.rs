@@ -451,6 +451,37 @@ fn a_round_trip_preserves_the_drawing_exactly() {
 }
 
 #[test]
+fn text_fixtures_round_trip_exactly() {
+    let sources = [
+        (
+            "text",
+            include_str!("../../vectory/tests/fixtures/text.svg"),
+        ),
+        ("unsupported", common::fixture("unsupported")),
+    ];
+    for (name, source) in sources {
+        let (drawing, _) =
+            vectory_vim::from_svg_str(source).unwrap_or_else(|error| panic!("`{name}`: {error}"));
+        assert!(
+            drawing
+                .shapes
+                .iter()
+                .any(|shape| matches!(shape.geometry, Geometry::Text(_))),
+            "`{name}` should hold text"
+        );
+        let first = vectory_vim::to_svg_string(&drawing);
+        let (second, _) =
+            vectory_vim::from_svg_str(&first).unwrap_or_else(|error| panic!("`{name}`: {error}"));
+        assert_eq!(second, drawing, "`{name}`: the drawing changed");
+        assert_eq!(
+            vectory_vim::to_svg_string(&second),
+            first,
+            "`{name}`: the bytes changed"
+        );
+    }
+}
+
+#[test]
 fn geometry_is_preserved_within_tolerance() {
     for name in common::CONVERTIBLE {
         let document = SvgDocument::parse(common::fixture(name)).expect("fixture parses");

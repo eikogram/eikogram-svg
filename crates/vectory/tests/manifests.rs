@@ -138,7 +138,7 @@ fn the_release_workflow_dry_runs_and_checks_metadata_for_the_listed_crates() {
 fn the_changelog_lists_every_publishable_crate() {
     let changelog = workspace_file("CHANGELOG.md");
     for name in publishable() {
-        let entry = format!("- `{name}`:");
+        let entry = format!("- **`{name}`**:");
         assert!(
             changelog.lines().any(|line| line.starts_with(&entry)),
             "CHANGELOG.md has no `{entry}` entry"

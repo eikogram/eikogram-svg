@@ -121,6 +121,20 @@ fn the_ci_job_enforces_against_a_base_measured_on_its_own_runner() {
     assert_eq!(judge(&slowed, &base, "ubuntu-latest").0, Verdict::Regressed);
 }
 
+/// The qualification job runs on every OS/arch, so it measures the reference
+/// commit on its own runner too, and records the gate as enforced.
+#[test]
+fn the_qualify_job_measures_the_reference_commit_on_each_runner() {
+    let workflow = include_str!("../../../.github/workflows/qualify.yml");
+    assert!(workflow.contains("PERF_RUNNER: ${{ matrix.os }}"));
+    assert!(workflow.contains("fetch-depth: 0"));
+    assert!(
+        workflow.contains("--save-baseline --baseline \"$GITHUB_WORKSPACE/perf-reference.json\"")
+    );
+    assert!(workflow.contains("--baseline perf-reference.json"));
+    assert!(workflow.contains("[ -n \"$reference\" ] ||"));
+}
+
 /// The drift check against the committed baseline has to be enforced in CI,
 /// not merely reported. Either the committed figures come from the CI runner
 /// type, or the baseline names a reference commit that the job measures on
