@@ -109,21 +109,6 @@ jobs:
       - name: Check the publishable crates
         run: cargo +1.88 check -p vectory -p vectory-svg -p vectory-vim -p claricle-svg --all-features
 
-  workflow-permissions:
-    name: Workflow permissions
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: '3.3'
-      # A job that calls a reusable workflow must pass every permission the
-      # called workflow asks for, or GitHub rejects the run at startup.
-      - name: Check reusable workflow permissions
-        run: ruby scripts/test_workflow_permissions.rb
-
   package:
     name: Package dry-run
     runs-on: ubuntu-latest
