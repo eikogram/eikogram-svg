@@ -13,7 +13,9 @@ name: release
 # version or when qualification fails on any target.
 #
 # Secrets: CARGO_REGISTRY_TOKEN (crates.io) and NPM_TOKEN (npmjs.com). Neither
-# is read in a dry run.
+# is read in a dry run. The npm package is published with --provenance, which
+# needs the npm job's id-token: write permission and the repository field in
+# crates/vectory-wasm/npm/package.json to match this repo.
 on:
   push:
     tags: ['v*']
@@ -200,6 +202,11 @@ jobs:
     name: Publish the npm package
     needs: [version, crates]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lets npm publish --provenance sign the package with this run's OIDC
+      # identity, so npmjs.com links the tarball to this workflow and commit.
+      id-token: write
     steps:
       - uses: actions/setup-node@v4
         with:
@@ -226,7 +233,7 @@ jobs:
             echo "$NPM_PACKAGE@$VERSION is already on npm; skipping"
             exit 0
           fi
-          npm publish "dist/$NPM_PACKAGE-$VERSION.tgz" --access public
+          npm publish "dist/$NPM_PACKAGE-$VERSION.tgz" --access public --provenance
 
   github-release:
     name: GitHub release
