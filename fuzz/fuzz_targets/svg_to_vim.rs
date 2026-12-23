@@ -9,8 +9,9 @@ fn assert_paths(shapes: &[Shape]) {
     for shape in shapes {
         match &shape.geometry {
             Geometry::Group(children) => assert_paths(children),
-            Geometry::Path(_) => {}
-            _ => panic!("svg_to_vim must normalize non-group geometry to paths"),
+            // Text has no outline without a font, so it stays text.
+            Geometry::Path(_) | Geometry::Text(_) => {}
+            _ => panic!("svg_to_vim must normalize non-group, non-text geometry to paths"),
         }
     }
 }

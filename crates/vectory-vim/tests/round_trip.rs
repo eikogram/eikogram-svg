@@ -310,6 +310,8 @@ fn drawing_paths(shapes: &[Shape]) -> Vec<Vec<PathCommand>> {
         let geometry = shape.resolved_geometry();
         match &geometry {
             Geometry::Group(children) => paths.extend(drawing_paths(children)),
+            // Text has no outline, and the reference walk draws only shapes.
+            Geometry::Text(_) => {}
             other => paths.push(normalize(&other.to_path())),
         }
     }
@@ -645,7 +647,6 @@ fn the_unsupported_fixture_reports_its_losses() {
         subjects,
         vec![
             "unsupported element:style CSS is not modeled, so its declarations are not applied",
-            "unsupported element:text `text` is not part of the drawing model",
             "unsupported element:foreignObject `foreignObject` is not part of the drawing model",
             "unsupported element:animate content inside a shape element is not carried",
             "unsupported element:title content inside a shape element is not carried",
@@ -655,9 +656,10 @@ fn the_unsupported_fixture_reports_its_losses() {
             "unsupported attribute:g@id the drawing model does not carry this attribute",
         ]
     );
-    // The two shapes the fixture can carry are carried.
-    assert_eq!(drawing.shapes.len(), 2);
-    assert!(matches!(drawing.shapes[1].geometry, Geometry::Group(_)));
+    // The text and the two shapes the fixture can carry are carried.
+    assert_eq!(drawing.shapes.len(), 3);
+    assert!(matches!(drawing.shapes[0].geometry, Geometry::Text(_)));
+    assert!(matches!(drawing.shapes[2].geometry, Geometry::Group(_)));
 }
 
 #[test]
@@ -1478,14 +1480,16 @@ fn the_capability_tables_cover_the_shapes() {
         attribute_support, element_support, known_elements, Support, GEOMETRY_KINDS,
         STYLE_PROPERTIES,
     };
-    assert_eq!(GEOMETRY_KINDS.len(), 8);
+    assert_eq!(GEOMETRY_KINDS.len(), 9);
     assert_eq!(STYLE_PROPERTIES.len(), 9);
     for kind in GEOMETRY_KINDS {
-        if *kind != "group" {
+        if !matches!(*kind, "group" | "text") {
             assert_eq!(element_support(kind), Support::Full, "`{kind}`");
         }
     }
-    assert_eq!(element_support("text"), Support::None);
+    assert_eq!(element_support("text"), Support::Partial);
+    assert_eq!(element_support("tspan"), Support::Partial);
+    assert_eq!(element_support("textPath"), Support::None);
     assert_eq!(element_support("foreignObject"), Support::None);
     assert_eq!(element_support("linearGradient"), Support::None);
     assert_eq!(element_support("somethingInvented"), Support::None);
@@ -1495,7 +1499,8 @@ fn the_capability_tables_cover_the_shapes() {
     assert_eq!(attribute_support("rect", "d"), Support::None);
     assert_eq!(attribute_support("rect", "fill"), Support::Full);
     assert_eq!(attribute_support("rect", "id"), Support::None);
-    assert_eq!(attribute_support("text", "fill"), Support::None);
+    assert_eq!(attribute_support("text", "fill"), Support::Full);
+    assert_eq!(attribute_support("text", "rotate"), Support::None);
     assert!(Support::None.is_none());
     assert!(!Support::Full.is_none());
 }

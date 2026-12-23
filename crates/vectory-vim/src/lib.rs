@@ -9,7 +9,8 @@
 //!
 //! Every shape `vectory-svg` types: `path`, `rect`, `circle`, `ellipse`, `line`,
 //! `polyline`, and `polygon`, plus groups, so the structure of a document
-//! survives. Rounded corners and arcs are kept as arcs, which is why a shape
+//! survives. `text` and `tspan` become runs of text with their position, font
+//! and style; glyph layout is not computed. Rounded corners and arcs are kept as arcs, which is why a shape
 //! stays exact under any affine transform instead of being approximated.
 //!
 //! # Presentation attributes
@@ -63,7 +64,10 @@ pub mod transformer;
 pub use color::Color;
 pub use error::VimError;
 pub use ledger::{Ledger, Loss, LossKind};
-pub use model::{Drawing, FillRule, Geometry, Linecap, Linejoin, Paint, Shape, Style};
+pub use model::{
+    Drawing, FillRule, FontStyle, Geometry, Linecap, Linejoin, Paint, Shape, Style, Text,
+    TextAnchor, TextRun, TextStyle,
+};
 pub use transformer::{from_svg, from_svg_str, to_svg, to_svg_string};
 
 // The model is defined in terms of these types, so they are re-exported: a

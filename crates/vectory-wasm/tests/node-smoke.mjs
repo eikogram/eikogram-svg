@@ -55,7 +55,7 @@ try {
 const unsupported = parse(fixture('unsupported'));
 try {
   const { losses } = JSON.parse(svg_to_vim(unsupported));
-  assert.ok(losses.some(loss => loss.subject === 'text' && loss.kind === 'unsupported element'));
+  assert.ok(losses.some(loss => loss.subject === 'foreignObject' && loss.kind === 'unsupported element'));
   assert.ok(losses.every(loss => typeof loss.detail === 'string' && loss.detail.length > 0));
 } finally {
   unsupported.free();
@@ -76,7 +76,7 @@ const declarations = JSON.parse(capabilities());
 assert.equal(Object.keys(declarations.svg).length, 8);
 assert.deepEqual(Object.keys(declarations.svg), Object.keys(declarations.vim));
 assert.equal(declarations.svg.text_semantics, 'partial');
-assert.equal(declarations.vim.text_semantics, 'none');
+assert.equal(declarations.vim.text_semantics, 'partial');
 assert.equal(declarations.vim['color_spaces.srgb'], 'full');
 assert.equal(declarations.vim['shadings.linear'], 'partial');
 console.log('WASM Node smoke test passed');
