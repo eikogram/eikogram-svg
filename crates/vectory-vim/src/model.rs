@@ -14,7 +14,7 @@
 
 use vectory_svg::{PathCommand, Point, Transform, ViewBox};
 
-use crate::color::Color;
+use crate::color::{Color, CssColor};
 
 /// A drawing: resolved geometry in user units, plus document metadata.
 #[derive(Debug, Clone, PartialEq)]
@@ -545,6 +545,13 @@ pub enum Paint {
     CurrentColor,
     /// A solid color.
     Color(Color),
+    /// A solid color in the CSS color space its source wrote, such as `oklch()`
+    /// or `color(display-p3 …)`, kept with its components rather than rounded
+    /// to sRGB bytes.
+    ///
+    /// Boxed so the rare wide color does not grow every `Paint`, and with it
+    /// every style in a drawing.
+    Css(Box<CssColor>),
     /// A reference to a paint server, written as it was in the source, `#name`
     /// for a fragment.
     ///
@@ -761,6 +768,7 @@ impl std::fmt::Display for Paint {
             Self::None => f.write_str("none"),
             Self::CurrentColor => f.write_str("currentColor"),
             Self::Color(color) => write!(f, "{color}"),
+            Self::Css(color) => write!(f, "{color}"),
             Self::Uri(reference) => write!(f, "url({reference})"),
         }
     }
