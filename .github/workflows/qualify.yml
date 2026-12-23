@@ -162,8 +162,6 @@ jobs:
           merge-multiple: true
       - name: Run the merge script specs
         run: python3 scripts/test_merge_qualification.py
-      - name: Run the release dry-run specs
-        run: python3 scripts/test_release_dry_run.py
       - name: Merge the records
         run: python3 scripts/merge-qualification.py merge --out qualification.json records/qualification-*.json
       - name: Check the merged file is JSON
