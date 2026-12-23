@@ -18,7 +18,7 @@ fn vim_and_svg_capabilities_and_directional_ledgers_have_expected_json(
             "clipping": "none",
             "text_semantics": "partial",
             "color_spaces.srgb": "full",
-            "color_spaces.non_srgb": "full"
+            "color_spaces.non_srgb": "partial"
         })
     );
     assert_eq!(
@@ -45,7 +45,7 @@ fn vim_and_svg_capabilities_and_directional_ledgers_have_expected_json(
             {"feature": "clipping", "effect": "kept"},
             {"feature": "text_semantics", "effect": "kept"},
             {"feature": "color_spaces.srgb", "effect": "approximated"},
-            {"feature": "color_spaces.non_srgb", "effect": "approximated"}
+            {"feature": "color_spaces.non_srgb", "effect": "kept"}
         ])
     );
     assert_eq!(
