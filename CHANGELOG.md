@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-Initial release preparation (workspace version 0.1.0). Real publishing remains
-disabled until 1.0 is approved.
+Initial release preparation (workspace version 0.1.0). Real publishing runs
+only from a `v*` tag.
 
 - `vectory-svg`: typed SVG model, XML parsing and canonical serialization, path
   and transform grammars, namespace preservation, and coverage counters.
@@ -14,13 +14,11 @@ disabled until 1.0 is approved.
   `vectory-svg` model at its root and the `vectory-vim` model under `vim`.
 - `vectory-wasm`: browser and Node bindings with web and Node npm package builds.
 - Panic-free library lint gate and corpus-based qualification tests.
-- Crates.io metadata and tag-triggered release rehearsals. Tags matching `v*`
-  (including test tags such as `v0.1.0-test.1`) verify the four Rust packages
-  with `cargo publish --dry-run -p vectory-svg -p vectory-vim -p vectory -p claricle-svg`,
-  then upload native libraries for Linux, macOS and Windows and WASM packages
-  for web and Node as workflow artifacts. Cargo stages the selected workspace
-  dependencies and verifies them in dependency order: `vectory-svg`,
-  `vectory-vim`, then `vectory` and `claricle-svg`. The WASM crate is built for npm artifacts;
-  it is not part of the crates.io package selection.
-
-No crates.io upload, npm publish, or GitHub release is performed by the workflow.
+- Crates.io metadata and a release workflow. A manual run with `publish=false`
+  (the default) qualifies every target, runs `cargo publish --dry-run` for the
+  four Rust packages in one call (`vectory-svg`, `vectory-vim`, `vectory`,
+  `claricle-svg`, in dependency order), checks each packaged crate's metadata
+  and README, and runs `npm publish --dry-run` for the `vectory-wasm` package.
+  Nothing is uploaded in a dry run. A `v*` tag that matches the workspace
+  version runs the same steps and then publishes. The WASM crate is built for
+  npm; it is not part of the crates.io package selection.

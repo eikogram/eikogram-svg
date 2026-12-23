@@ -95,40 +95,41 @@ fn the_published_list_matches_the_manifests() {
     assert_eq!(actual, expected);
 }
 
-#[test]
-fn the_release_rehearsal_dry_runs_every_publishable_crate() {
-    let workflow = workspace_file(".github/workflows/release.yml");
-    let dry_run = workflow
+/// The crates release.yml's `CRATES:` env line lists; its dry-run, metadata
+/// check and publish steps all loop over it.
+fn release_crates(workflow: &str) -> Vec<&str> {
+    workflow
         .lines()
-        .find(|line| line.contains("cargo publish --dry-run"))
-        .expect("release.yml has no `cargo publish --dry-run` step");
-    let words: Vec<&str> = dry_run.split_whitespace().collect();
-    let selected: Vec<&str> = words
-        .windows(2)
-        .filter(|pair| pair[0] == "-p")
-        .map(|pair| pair[1])
-        .collect();
+        .find_map(|line| line.trim().strip_prefix("CRATES:"))
+        .expect("release.yml has no `CRATES:` env line")
+        .split_whitespace()
+        .collect()
+}
+
+#[test]
+fn the_release_workflow_lists_every_publishable_crate() {
+    let workflow = workspace_file(".github/workflows/release.yml");
+    let listed = release_crates(&workflow);
     for name in publishable() {
         assert!(
-            selected.contains(&name),
-            "release.yml dry-run does not select `-p {name}`: {}",
-            dry_run.trim()
+            listed.contains(&name),
+            "release.yml CRATES does not list {name}: {listed:?}"
         );
     }
 }
 
 #[test]
-fn the_release_rehearsal_checks_packaged_metadata_for_every_publishable_crate() {
+fn the_release_workflow_dry_runs_and_checks_metadata_for_the_listed_crates() {
     let workflow = workspace_file(".github/workflows/release.yml");
-    let list = workflow
-        .lines()
-        .find(|line| line.trim_start().starts_with("for name in ["))
-        .expect("release.yml has no packaged-metadata loop");
-    for name in publishable() {
+    for needle in [
+        "for crate in $CRATES; do args+=(-p \"$crate\"); done",
+        "cargo publish --dry-run \"${args[@]}\"",
+        "for name in os.environ['CRATES'].split():",
+        "for field in ['description', 'keywords', 'categories', 'readme', 'documentation']:",
+    ] {
         assert!(
-            list.contains(&format!("'{name}'")),
-            "release.yml packaged-metadata check skips {name}: {}",
-            list.trim()
+            workflow.lines().any(|line| line.trim() == needle),
+            "release.yml has no `{needle}`"
         );
     }
 }
