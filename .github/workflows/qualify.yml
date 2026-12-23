@@ -8,6 +8,11 @@ on:
   push:
     tags: ['v*']
   workflow_call:
+    inputs:
+      dry_run:
+        description: Attach nothing to the GitHub release, even on a tag
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -157,6 +162,8 @@ jobs:
           merge-multiple: true
       - name: Run the merge script specs
         run: python3 scripts/test_merge_qualification.py
+      - name: Run the release dry-run specs
+        run: python3 scripts/test_release_dry_run.py
       - name: Merge the records
         run: python3 scripts/merge-qualification.py merge --out qualification.json records/qualification-*.json
       - name: Check the merged file is JSON
@@ -168,11 +175,12 @@ jobs:
 
   # Only on a release tag: attach the merged file to the GitHub release,
   # creating the release if the tag has none yet. The file is attached even
-  # when a platform failed, so the report shows the failure.
+  # when a platform failed, so the report shows the failure. A caller's dry run
+  # (release.yml with publish=false) passes dry_run and attaches nothing.
   release:
     name: Attach qualification.json to the release
     needs: merge
-    if: github.ref_type == 'tag' && always() && needs.merge.result == 'success'
+    if: github.ref_type == 'tag' && !inputs.dry_run && always() && needs.merge.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write

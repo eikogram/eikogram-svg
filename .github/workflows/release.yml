@@ -112,10 +112,12 @@ jobs:
     uses: ./.github/workflows/qualify.yml
     # A called workflow gets no more than its caller passes, and GitHub rejects
     # the run at startup otherwise. qualify.yml's release job asks for
-    # contents: write to attach qualification.json on a tag (it is skipped in a
-    # dry run).
+    # contents: write to attach qualification.json on a tag; dry_run skips that
+    # job, so a dry run started from a tag leaves the release alone.
     permissions:
       contents: write
+    with:
+      dry_run: ${{ needs.version.outputs.publish != 'true' }}
 
   npm-package:
     name: Assemble the npm package
