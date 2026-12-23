@@ -601,12 +601,14 @@ pub enum ColorSpace {
     Rec2020,
     /// `color(xyz-d50 …)`: CIE XYZ against D50.
     XyzD50,
-    /// `color(xyz-d65 …)` and `color(xyz …)`: CIE XYZ against D65.
+    /// `color(xyz-d65 …)`: CIE XYZ against D65.
     XyzD65,
+    /// `color(xyz …)`: CIE XYZ against D65, the same color as [`Self::XyzD65`],
+    /// kept apart so it is written back under the name the source used.
+    Xyz,
 }
 
-/// The `color()` spaces with the name each one is written with, `xyz` aside:
-/// it is an alias of `xyz-d65` and is written as that.
+/// The `color()` spaces with the name each one is written with.
 const PREDEFINED_SPACES: [(&str, ColorSpace); 9] = [
     ("srgb", ColorSpace::Srgb),
     ("srgb-linear", ColorSpace::SrgbLinear),
@@ -616,7 +618,7 @@ const PREDEFINED_SPACES: [(&str, ColorSpace); 9] = [
     ("rec2020", ColorSpace::Rec2020),
     ("xyz-d50", ColorSpace::XyzD50),
     ("xyz-d65", ColorSpace::XyzD65),
-    ("xyz", ColorSpace::XyzD65),
+    ("xyz", ColorSpace::Xyz),
 ];
 
 impl ColorSpace {
@@ -709,7 +711,7 @@ impl CssColor {
             }
             ColorSpace::Rec2020 => linear_to_srgb(&REC2020_TO_XYZ, bounded.map(rec2020_decode)),
             ColorSpace::XyzD50 => xyz_d50_to_srgb(bounded),
-            ColorSpace::XyzD65 => xyz_d65_to_srgb(bounded),
+            ColorSpace::XyzD65 | ColorSpace::Xyz => xyz_d65_to_srgb(bounded),
         };
         [red, green, blue, self.alpha]
     }
