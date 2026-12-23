@@ -65,3 +65,83 @@ fn every_crate_inherits_the_shared_publishing_fields() {
         }
     }
 }
+
+fn workspace_file(path: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(path);
+    fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// Every workspace crate whose manifest does not opt out with `publish = false`:
+/// the set `cargo publish` would upload.
+fn publishable() -> Vec<&'static str> {
+    CRATES
+        .into_iter()
+        .filter(|name| {
+            !manifest(name)
+                .lines()
+                .any(|line| line.trim() == "publish = false")
+        })
+        .collect()
+}
+
+#[test]
+fn the_published_list_matches_the_manifests() {
+    let mut expected = PUBLISHED.to_vec();
+    expected.sort_unstable();
+    let mut actual = publishable();
+    actual.sort_unstable();
+    assert_eq!(actual, expected);
+}
+
+/// The crates release.yml's `CRATES:` env line lists; its dry-run, metadata
+/// check and publish steps all loop over it.
+fn release_crates(workflow: &str) -> Vec<&str> {
+    workflow
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("CRATES:"))
+        .expect("release.yml has no `CRATES:` env line")
+        .split_whitespace()
+        .collect()
+}
+
+#[test]
+fn the_release_workflow_lists_every_publishable_crate() {
+    let workflow = workspace_file(".github/workflows/release.yml");
+    let listed = release_crates(&workflow);
+    for name in publishable() {
+        assert!(
+            listed.contains(&name),
+            "release.yml CRATES does not list {name}: {listed:?}"
+        );
+    }
+}
+
+#[test]
+fn the_release_workflow_dry_runs_and_checks_metadata_for_the_listed_crates() {
+    let workflow = workspace_file(".github/workflows/release.yml");
+    for needle in [
+        "for crate in $CRATES; do args+=(-p \"$crate\"); done",
+        "cargo publish --dry-run \"${args[@]}\"",
+        "for name in os.environ['CRATES'].split():",
+        "for field in ['description', 'keywords', 'categories', 'readme', 'documentation']:",
+    ] {
+        assert!(
+            workflow.lines().any(|line| line.trim() == needle),
+            "release.yml has no `{needle}`"
+        );
+    }
+}
+
+#[test]
+fn the_changelog_lists_every_publishable_crate() {
+    let changelog = workspace_file("CHANGELOG.md");
+    for name in publishable() {
+        let entry = format!("- **`{name}`**:");
+        assert!(
+            changelog.lines().any(|line| line.starts_with(&entry)),
+            "CHANGELOG.md has no `{entry}` entry"
+        );
+    }
+}

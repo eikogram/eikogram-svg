@@ -21,8 +21,35 @@ source attribute order. For a drawing, the converter supplies that order.
 3. Emit only style differences from the parent, starting with the default
    style at the root. Use this order for properties that are present:
    `fill`, `stroke`, `stroke-width`, `stroke-linecap`, `stroke-linejoin`,
-   `opacity`, `fill-opacity`, `stroke-opacity`, `fill-rule`. Emit colors as
-   lowercase `#rrggbb`, appending two alpha digits for non-opaque colors.
+   `opacity`, `fill-opacity`, `stroke-opacity`, `fill-rule`. Emit sRGB colors
+   as lowercase `#rrggbb`, appending two alpha digits for non-opaque colors.
+   Colors in other spaces are written as described under Colors.
+
+## Colors
+
+Named colors, `transparent`, hex, `rgb()`, `rgba()`, `hsl()`, `hsla()` and
+`hwb()` are read as 8-bit sRGB and written as hex, as above.
+
+Colors in the other CSS Color 4 spaces keep their space and their components
+as numbers, with no conversion. They are written back in that space:
+
+| Space | Written as |
+| --- | --- |
+| `srgb`, `srgb-linear`, `display-p3`, `a98-rgb`, `prophoto-rgb`, `rec2020`, `xyz`, `xyz-d50`, `xyz-d65` | `color(<space> c1 c2 c3)` |
+| Lab, LCh, Oklab, OkLCh | `lab(l a b)`, `lch(l c h)`, `oklab(l a b)`, `oklch(l c h)` |
+
+The function name and the space name are lowercase, and `xyz` keeps its own
+name rather than becoming `xyz-d65`. Components are separated by single spaces
+and written as numbers, following the rules under Values. Alpha is written only
+when it is below 1, after ` / `, as in `color(display-p3 1 0.5 0 / 0.5)`.
+
+Text already in this form is written back byte for byte. Other spellings are
+normalised. Percentages become the numbers they stand for, so
+`lab(50% 100% -50%)` is written as `lab(50 125 -62.5)`. Hue angles become
+degrees without a unit, so `oklch(0.6 0.1 0.25turn)` is written as
+`oklch(0.6 0.1 90)`. Lightness is clamped to its range and chroma to zero or
+more. Values with `none` and relative colors are not read; they are reported
+as losses.
 
 ## Text
 

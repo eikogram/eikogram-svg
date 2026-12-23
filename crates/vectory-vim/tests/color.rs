@@ -373,8 +373,8 @@ fn css_color_4_forms_parse_in_their_space_and_reemit_canonically() {
         ),
         (
             "color(xyz 0.3 0.4 0.2)",
-            ColorSpace::XyzD65,
-            "color(xyz-d65 0.3 0.4 0.2)",
+            ColorSpace::Xyz,
+            "color(xyz 0.3 0.4 0.2)",
         ),
     ];
     for (text, space, canonical) in cases {
@@ -672,6 +672,7 @@ fn components_and_alpha_are_kept_in_the_source_space() {
     );
     assert_eq!(ColorSpace::DisplayP3.predefined_name(), Some("display-p3"));
     assert_eq!(ColorSpace::XyzD65.predefined_name(), Some("xyz-d65"));
+    assert_eq!(ColorSpace::Xyz.predefined_name(), Some("xyz"));
     assert_eq!(ColorSpace::Oklch.predefined_name(), None);
     // Every angle unit is read into degrees.
     for (text, degrees) in [
@@ -741,6 +742,85 @@ fn the_legacy_srgb_forms_are_unchanged() {
         CssColor::from(Color::rgba(255, 0, 0, 0)).to_srgb(),
         [1.0, 0.0, 0.0, 0.0]
     );
+}
+
+/// Converts a one-rectangle SVG with the given fill and stroke to the VIM and
+/// back, returning the drawing's fill and the canonical SVG text.
+fn through_to_svg(fill: &str, stroke: &str) -> (Option<vectory_vim::Paint>, String) {
+    let source = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="1" height="1" fill="{fill}" stroke="{stroke}"/></svg>"#
+    );
+    let document = vectory_svg::SvgDocument::parse(&source)
+        .unwrap_or_else(|error| panic!("`{fill}` document should parse: {error:?}"));
+    let (drawing, losses) = vectory_vim::from_svg(&document)
+        .unwrap_or_else(|error| panic!("`{fill}` document should convert: {error:?}"));
+    assert!(losses.is_empty(), "`{fill}`: {losses:?}");
+    let fill = drawing
+        .shapes
+        .first()
+        .and_then(|shape| shape.style.fill.clone());
+    (fill, vectory_vim::to_svg(&drawing).to_string())
+}
+
+#[test]
+fn every_color_space_round_trips_byte_identically_through_to_svg() {
+    let cases = [
+        ("color(srgb 0.25 0.5 0.75)", ColorSpace::Srgb),
+        ("color(display-p3 1 0.5 0)", ColorSpace::DisplayP3),
+        ("color(a98-rgb 0.4 0.7 0.2 / 0.5)", ColorSpace::A98Rgb),
+        ("color(prophoto-rgb 0.5 0.4 0.3)", ColorSpace::ProphotoRgb),
+        ("color(rec2020 1.25 -0.5 0)", ColorSpace::Rec2020),
+        ("color(xyz 0.3 0.4 0.2)", ColorSpace::Xyz),
+        ("color(xyz-d50 0.3 0.4 0.2)", ColorSpace::XyzD50),
+        ("color(xyz-d65 0.3 0.4 0.2 / 0.25)", ColorSpace::XyzD65),
+        ("lab(52.5 40 -20.25)", ColorSpace::Lab),
+        ("lch(62.25 40.5 300 / 0.75)", ColorSpace::Lch),
+        ("oklab(0.628 0.2249 0.1258)", ColorSpace::Oklab),
+        ("oklch(0.7 0.15 250)", ColorSpace::Oklch),
+    ];
+    for (text, space) in cases {
+        let parsed = parse_css_color(text).unwrap_or_else(|| panic!("`{text}` should parse"));
+        assert_eq!(parsed.space, space, "`{text}`");
+        let (fill, svg) = through_to_svg(text, text);
+        // The drawing holds the components as written, with no conversion.
+        assert_eq!(
+            fill,
+            Some(vectory_vim::Paint::Css(Box::new(parsed))),
+            "`{text}`"
+        );
+        assert!(
+            svg.contains(&format!(r#"fill="{text}""#)),
+            "`{text}`: {svg}"
+        );
+        assert!(
+            svg.contains(&format!(r#"stroke="{text}""#)),
+            "`{text}`: {svg}"
+        );
+        // Reading the output back writes the same bytes again.
+        let again = vectory_svg::SvgDocument::parse(&svg)
+            .ok()
+            .and_then(|document| vectory_vim::from_svg(&document).ok())
+            .map(|(drawing, _)| vectory_vim::to_svg(&drawing).to_string());
+        assert_eq!(again.as_deref(), Some(svg.as_str()), "`{text}`");
+    }
+}
+
+#[test]
+fn srgb_paints_still_emit_as_hex() {
+    for (text, hex) in [
+        ("red", "#ff0000"),
+        ("#0f0", "#00ff00"),
+        ("rgb(0, 0, 255)", "#0000ff"),
+        ("rgba(0, 0, 255, 0.5)", "#0000ff80"),
+        ("hsl(120 100% 25%)", "#008000"),
+    ] {
+        let (fill, svg) = through_to_svg(text, text);
+        assert!(
+            matches!(fill, Some(vectory_vim::Paint::Color(_))),
+            "`{text}`: {fill:?}"
+        );
+        assert!(svg.contains(&format!(r#"fill="{hex}""#)), "`{text}`: {svg}");
+    }
 }
 
 #[test]
@@ -959,7 +1039,7 @@ mod reference {
                 multiply(&XYZ_TO_REC2020, xyz_d65(srgb)).map(|v| signed(v, |m| m.powf(1.0 / 2.4)))
             }
             ColorSpace::XyzD50 => xyz_d50(srgb),
-            ColorSpace::XyzD65 => xyz_d65(srgb),
+            ColorSpace::XyzD65 | ColorSpace::Xyz => xyz_d65(srgb),
             ColorSpace::Rgb | ColorSpace::Hsl | ColorSpace::Hwb => {
                 unreachable!("{space:?} is not a reference space")
             }
@@ -991,6 +1071,7 @@ fn every_space_converts_to_srgb_within_1e_6_of_the_reference() {
         ColorSpace::Rec2020,
         ColorSpace::XyzD50,
         ColorSpace::XyzD65,
+        ColorSpace::Xyz,
     ];
     // Ordinary colors, a primary, near-black (the linear segments of the
     // transfer functions), and white.

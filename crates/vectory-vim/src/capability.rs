@@ -110,8 +110,12 @@ impl Capabilities {
 
         Self::new(Capability::ALL.map(|feature| {
             let level = match feature {
-                // Paint::Css keeps the components of every CSS Color 4 space.
-                Transparency | Srgb | NonSrgb => Support::Full,
+                Transparency | Srgb => Support::Full,
+                // Paint::Css keeps the components of the CSS Color 4 spaces,
+                // and canonical text in them is written back byte for byte.
+                // Percentages and angle units are not kept, though, and the
+                // `none` keyword and relative colors are not read.
+                NonSrgb => Support::Partial,
                 // Paint::Uri keeps the reference regardless of shading type.
                 LinearShading | RadialShading | MeshShading => Support::Partial,
                 // Text runs keep their content, position, font and style, but
