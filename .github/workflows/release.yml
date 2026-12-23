@@ -176,6 +176,33 @@ jobs:
           # One multi-package call, so each crate verifies against the others
           # packaged locally rather than against crates.io.
           cargo publish --dry-run "${args[@]}"
+      # The dry run leaves each .crate under target/package/tmp-crate; open them
+      # and check what crates.io would receive: the metadata docs.rs and the
+      # crates.io page show, and the workspace README.
+      - name: Check packaged metadata and README
+        if: needs.version.outputs.publish != 'true'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import tarfile
+          import tomllib
+
+          version = os.environ['VERSION']
+          for name in os.environ['CRATES'].split():
+              prefix = f'{name}-{version}'
+              archive = pathlib.Path('target/package/tmp-crate') / f'{prefix}.crate'
+              with tarfile.open(archive) as package:
+                  manifest = tomllib.loads(package.extractfile(f'{prefix}/Cargo.toml').read().decode())
+                  metadata = manifest['package']
+                  for field in ['description', 'keywords', 'categories', 'readme', 'documentation']:
+                      assert metadata.get(field), f'{name}: missing {field}'
+                  readme = package.extractfile(f'{prefix}/' + metadata['readme']).read()
+                  assert readme == pathlib.Path('README.md').read_bytes(), f'{name}: README mismatch'
+          print('All packaged metadata and README checks passed')
+          PY
       - name: cargo publish
         if: needs.version.outputs.publish == 'true'
         env:

@@ -39,7 +39,8 @@ stability section is covered by semver from this version.
   allocation counts per fixture), both enforced in CI.
 - A per-release OS and architecture qualification report.
 - A release workflow that publishes the crates to crates.io and the package to
-  npm on a `v*` tag, with a dry-run mode.
+  npm on a `v*` tag, with a dry-run mode. The dry run also opens each packaged
+  crate and checks its crates.io metadata and README.
 - crates.io-ready manifests, a package dry-run in CI, and an MSRV job for
   Rust 1.82.
 - A panic-free lint gate for library crates: `unwrap`, `expect`, `panic` and
