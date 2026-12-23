@@ -42,7 +42,7 @@ stability section is covered by semver from this version.
   npm on a `v*` tag, with a dry-run mode. The dry run also opens each packaged
   crate and checks its crates.io metadata and README.
 - crates.io-ready manifests, a package dry-run in CI, and an MSRV job for
-  Rust 1.82.
+  Rust 1.88.
 - A panic-free lint gate for library crates: `unwrap`, `expect`, `panic` and
   `unreachable` are denied.
 
