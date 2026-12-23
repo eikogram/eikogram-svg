@@ -21,10 +21,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
-      # Select all three together: Cargo stages unpublished workspace dependencies
-      # and verifies them in dependency order (svg, vim, vectory).
+      # Select every publishable crate together: Cargo stages unpublished workspace
+      # dependencies and verifies them in dependency order (svg, vim, then vectory
+      # and claricle-svg, which both depend on the first two).
       - name: Verify crates.io packages without publishing
-        run: cargo publish --dry-run -p vectory-svg -p vectory-vim -p vectory
+        run: cargo publish --dry-run -p vectory-svg -p vectory-vim -p vectory -p claricle-svg
       - name: Check packaged metadata and README
         run: |
           python3 - <<'PY'
@@ -33,7 +34,7 @@ jobs:
           import tomllib
 
           version = tomllib.loads(pathlib.Path('Cargo.toml').read_text())['workspace']['package']['version']
-          for name in ['vectory-svg', 'vectory-vim', 'vectory']:
+          for name in ['vectory-svg', 'vectory-vim', 'vectory', 'claricle-svg']:
               prefix = f'{name}-{version}'
               archive = pathlib.Path('target/package/tmp-crate') / f'{prefix}.crate'
               with tarfile.open(archive) as package:
@@ -43,7 +44,7 @@ jobs:
                       assert metadata.get(field), f'{name}: missing {field}'
                   readme = package.extractfile(f'{prefix}/' + metadata['readme']).read()
                   assert readme == pathlib.Path('README.md').read_bytes(), f'{name}: README mismatch'
-          print('All three packaged metadata and README checks passed')
+          print('All packaged metadata and README checks passed')
           PY
       - uses: actions/upload-artifact@v4
         with:
@@ -62,7 +63,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - name: Build native libraries
-        run: cargo build --release -p vectory-svg -p vectory-vim -p vectory
+        run: cargo build --release -p vectory-svg -p vectory-vim -p vectory -p claricle-svg
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.os }}
