@@ -110,14 +110,15 @@ impl Capabilities {
 
         Self::new(Capability::ALL.map(|feature| {
             let level = match feature {
-                Transparency | Srgb => Support::Full,
+                // Paint::Css keeps the components of every CSS Color 4 space.
+                Transparency | Srgb | NonSrgb => Support::Full,
                 // Paint::Uri keeps the reference regardless of shading type.
                 LinearShading | RadialShading | MeshShading => Support::Partial,
                 // Text runs keep their content, position, font and style, but
                 // glyph layout, text paths and per-glyph attributes are not
                 // modeled.
                 TextSemantics => Support::Partial,
-                Clipping | NonSrgb => Support::None,
+                Clipping => Support::None,
             };
             (feature, level)
         }))
