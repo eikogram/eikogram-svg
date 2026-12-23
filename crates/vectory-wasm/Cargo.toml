@@ -10,6 +10,7 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 rust-version.workspace = true
+# Shipped as an npm package built with wasm-bindgen, not as a crate.
 publish = false
 
 [lib]

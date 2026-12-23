@@ -47,6 +47,28 @@ jobs:
           name: receipts-vectory
           path: receipts-vectory.json
 
+  publish-dry-run:
+    name: Package and publish dry-run
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      # What each published crate would ship. vectory-wasm is publish = false.
+      - name: List the packaged files
+        run: |
+          for crate in vectory-svg vectory-vim vectory claricle-svg; do
+            echo "::group::$crate"
+            cargo package --list --allow-dirty -p "$crate"
+            echo "::endgroup::"
+          done
+      # --workspace publishes in dependency order and resolves the workspace
+      # crates against each other, so crates that depend on an unpublished
+      # sibling still verify. It skips publish = false crates.
+      - name: Publish dry-run in dependency order
+        run: cargo publish --workspace --dry-run --allow-dirty
+
   wasm:
     name: Build for the browser target
     runs-on: ubuntu-latest
@@ -83,9 +105,9 @@ jobs:
       # Keep this toolchain equal to rust-version in Cargo.toml. It proves the
       # published crates build on the oldest compiler the manifests promise.
       - name: Install the MSRV toolchain
-        run: rustup toolchain install 1.82 --profile minimal
+        run: rustup toolchain install 1.88 --profile minimal
       - name: Check the publishable crates
-        run: cargo +1.82 check -p vectory -p vectory-svg -p vectory-vim -p claricle-svg --all-features
+        run: cargo +1.88 check -p vectory -p vectory-svg -p vectory-vim -p claricle-svg --all-features
 
   package:
     name: Package dry-run
