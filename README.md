@@ -128,6 +128,44 @@ against every valid fixture:
 A third holds inside `vectory-svg`: serialization is idempotent, so the same
 document always produces the same bytes.
 
+## Installing
+
+From crates.io:
+
+```sh
+cargo add vectory          # the transformers between SVG and the VIM
+cargo add vectory-svg      # the SVG model alone
+cargo add vectory-vim      # the VIM alone (optional feature: serde)
+cargo add claricle-svg     # the published face of the SVG engine
+```
+
+From npm, for the browser and Node:
+
+```sh
+npm install vectory-wasm
+```
+
+The Rust crates need Rust 1.82 or newer. `vectory-wasm` is published to npm
+only, not to crates.io.
+
+## Stability and semver
+
+From 1.0.0 the crates and the npm package share one version and follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html), and every release is
+recorded in [CHANGELOG.md](CHANGELOG.md).
+
+- **Patch** releases fix bugs and change no public API.
+- **Minor** releases add to the public API and are backward compatible. They may
+  recognize more SVG elements, attributes, and colors, which can turn a former
+  loss-ledger entry into a converted value.
+- **Major** releases may remove or change public items.
+
+The public API is every documented public item of `vectory`, `vectory-svg`,
+`vectory-vim`, and `claricle-svg`, and the exports of the npm package. The
+canonical serialization form and the round-trip guarantees above are part of
+that promise. Raising the minimum supported Rust version is a minor change and
+is noted in the changelog.
+
 ## Building
 
 Install a stable Rust toolchain with the `rustfmt` and `clippy` components. From
