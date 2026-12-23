@@ -3,8 +3,9 @@
 //! [`from_svg`] resolves an [`SvgDocument`] into a [`Drawing`]: it walks the
 //! element tree, composes the transform list of every ancestor into the geometry,
 //! resolves presentation attributes through inheritance, resolves lengths into
-//! user units, and inlines `use` references. Everything it could not carry is
-//! reported in the loss ledger.
+//! user units, and inlines `use` references. A `text` element and its `tspan`
+//! children become one [`Geometry::Text`] of runs. Everything it could not
+//! carry is reported in the loss ledger.
 //!
 //! [`to_svg`] is the other direction: it emits canonical SVG for a drawing,
 //! writing only the style properties that differ from the parent so that
@@ -20,14 +21,17 @@
 
 use vectory_svg::{
     compose, parse_length, Attribute, AttributeValue, Length, Point, SvgDocument, SvgElementName,
-    SvgNode, Transform, Unit, ViewBox,
+    SvgNode, Transform, TransformOp, Unit, ViewBox,
 };
 
 use crate::capability::{attribute_support, element_support};
 use crate::color::parse_color;
 use crate::error::VimError;
 use crate::ledger::{Ledger, LossKind};
-use crate::model::{Drawing, FillRule, Geometry, Linecap, Linejoin, Paint, Shape, Style};
+use crate::model::{
+    Drawing, FillRule, FontStyle, Geometry, Linecap, Linejoin, Paint, Shape, Style, Text,
+    TextAnchor, TextRun, TextStyle,
+};
 
 /// How deep a chain of `use` references may go before it is reported as
 /// unresolved.
@@ -82,6 +86,36 @@ impl Viewport {
 struct Frame {
     transform: Transform,
     style: Style,
+    /// The inherited font, which only text uses but every container passes on.
+    text: TextStyle,
+}
+
+/// Where the next character of a text goes, as far as the source declared it.
+///
+/// A value is `None` when no element up to here set it.
+#[derive(Debug, Clone, Copy, Default)]
+struct Position {
+    x: Option<f64>,
+    y: Option<f64>,
+    dx: Option<f64>,
+    dy: Option<f64>,
+}
+
+impl Position {
+    /// Returns `true` when any value was set by the source.
+    fn is_declared(self) -> bool {
+        self.x.is_some() || self.y.is_some() || self.dx.is_some() || self.dy.is_some()
+    }
+
+    /// This position, with `outer` filling the values it leaves unset.
+    fn or(self, outer: Self) -> Self {
+        Self {
+            x: self.x.or(outer.x),
+            y: self.y.or(outer.y),
+            dx: self.dx.or(outer.dx),
+            dy: self.dy.or(outer.dy),
+        }
+    }
 }
 
 /// Reads an SVG document into a drawing, reporting what it dropped.
@@ -109,9 +143,11 @@ pub fn from_svg(document: &SvgDocument) -> Result<(Drawing, Vec<crate::ledger::L
     };
     let metadata = read_metadata(root);
     let style = converter.style_of(root, &Style::default());
+    let text = converter.text_style_of(root, &TextStyle::default());
     let frame = Frame {
         transform: converter.local_transform(root),
         style,
+        text,
     };
     let mut shapes = Vec::new();
     for child in &root.children {
@@ -240,6 +276,18 @@ fn shape_node(shape: &Shape, parent_style: &Style) -> Option<SvgNode> {
                 }
             }
         }
+        Geometry::Text(text) => {
+            if !text.transform.is_identity() {
+                let Transform { a, b, c, d, e, f } = text.transform;
+                node.set_attribute(
+                    Attribute::Transform,
+                    AttributeValue::TransformList(vec![TransformOp::Matrix { a, b, c, d, e, f }]),
+                );
+            }
+            for run in &text.runs {
+                node.push_child(run_node(run, &shape.style));
+            }
+        }
     }
     for (name, value) in shape.style.differences(parent_style) {
         if let Some(attribute) = Attribute::from_name(name, None) {
@@ -247,6 +295,45 @@ fn shape_node(shape: &Shape, parent_style: &Style) -> Option<SvgNode> {
         }
     }
     Some(node)
+}
+
+/// Builds the `tspan` for one run of text.
+///
+/// Every run is written as a `tspan` so that each keeps its own position. The
+/// `text` element carries no font, so a run writes the font properties that
+/// differ from the initial values, and the style properties that differ from
+/// the text's.
+fn run_node(run: &TextRun, text_style: &Style) -> SvgNode {
+    let mut node = SvgNode::new(SvgElementName::Tspan);
+    if let Some(x) = run.x {
+        set_length(&mut node, Attribute::X, x);
+    }
+    if let Some(y) = run.y {
+        set_length(&mut node, Attribute::Y, y);
+    }
+    if run.dx != 0.0 {
+        set_length(&mut node, Attribute::Dx, run.dx);
+    }
+    if run.dy != 0.0 {
+        set_length(&mut node, Attribute::Dy, run.dy);
+    }
+    let properties = run
+        .text_style
+        .differences(&TextStyle::default())
+        .into_iter()
+        .chain(run.style.differences(text_style));
+    for (name, value) in properties {
+        if let Some(attribute) = Attribute::from_name(name, None) {
+            node.set_attribute(attribute, AttributeValue::text(&value));
+        }
+    }
+    if !run.content.is_empty() {
+        node.text_runs.push(vectory_svg::TextRun {
+            position: 0,
+            text: run.content.clone(),
+        });
+    }
+    node
 }
 
 /// Writes one user-unit length attribute.
@@ -299,9 +386,9 @@ impl<'d> Converter<'d> {
                 }
                 vec![self.group_shape(node, frame, depth)]
             }
-            // The drawing model has no text geometry yet, so typed text is
-            // reported the same way as vocabulary the SVG model does not type.
-            SvgElementName::Text | SvgElementName::Tspan | SvgElementName::Other(_) => {
+            SvgElementName::Text => self.text_shape(node, frame).into_iter().collect(),
+            // A `tspan` draws only inside a `text` element.
+            SvgElementName::Tspan | SvgElementName::Other(_) => {
                 let name = node.name.to_string();
                 self.ledger.push(
                     LossKind::UnsupportedElement,
@@ -324,6 +411,7 @@ impl<'d> Converter<'d> {
         let inner = Frame {
             transform,
             style: style.clone(),
+            text: self.text_style_of(node, &frame.text),
         };
         let mut children = Vec::new();
         for child in &node.children {
@@ -389,6 +477,210 @@ impl<'d> Converter<'d> {
             style,
             transform: Transform::identity(),
         })
+    }
+
+    /// Converts a `text` element and its `tspan` descendants into one text
+    /// shape.
+    ///
+    /// Characters and `tspan` children become runs in source order. White
+    /// space collapses as CSS `white-space: normal` collapses it: every
+    /// sequence becomes one space, a space after a space is dropped even
+    /// across a run boundary, and the text's leading and trailing space go.
+    /// A `text` element's `x`, `y`, `dx` and `dy` place the first character
+    /// drawn, whichever run it is in, unless that run's `tspan` sets its own.
+    /// Any other child — `textPath`, `a`, an animation — is reported and
+    /// dropped with its content.
+    fn text_shape(&mut self, node: &'d SvgNode, frame: &Frame) -> Option<Shape> {
+        if is_hidden(node) {
+            self.ledger.push(
+                LossKind::UnrenderableElement,
+                "text",
+                "`display` is `none`, so the element draws nothing",
+            );
+            return None;
+        }
+        let style = self.style_of(node, &frame.style);
+        let text_style = self.text_style_of(node, &frame.text);
+        let own = self.position_of(node, &text_style);
+        let start = Position {
+            x: Some(own.x.unwrap_or(0.0)),
+            y: Some(own.y.unwrap_or(0.0)),
+            ..own
+        };
+        let mut runs = Vec::new();
+        self.text_runs(node, &style, &text_style, Some(start), &mut runs);
+        // The text's trailing space draws nothing; a run left empty by that,
+        // such as a positioned lone space, goes with it.
+        while let Some(last) = runs.last_mut() {
+            let kept = last.content.trim_end_matches(' ').len();
+            last.content.truncate(kept);
+            if !last.content.is_empty() {
+                break;
+            }
+            runs.pop();
+        }
+        let transform = frame.transform.multiply(self.local_transform(node));
+        self.attribute_losses(node);
+        Some(Shape::new(
+            Geometry::Text(Text::new(runs).transformed(transform)),
+            style,
+        ))
+    }
+
+    /// Appends the runs of one text content element and its descendants.
+    ///
+    /// `pending` is the position no character has used yet; it is returned
+    /// when this element drew nothing, so that the next sibling uses it.
+    fn text_runs(
+        &mut self,
+        node: &'d SvgNode,
+        style: &Style,
+        text_style: &TextStyle,
+        mut pending: Option<Position>,
+        runs: &mut Vec<TextRun>,
+    ) -> Option<Position> {
+        // The parser keeps text content in `text_runs`; `text` only holds
+        // characters on a node built by hand.
+        if let Some(content) = &node.text {
+            push_characters(runs, content, &mut pending, text_style, style);
+        }
+        let mut characters = node.text_runs.iter().peekable();
+        for (index, child) in node.children.iter().enumerate() {
+            while let Some(run) = characters.next_if(|run| run.position <= index) {
+                push_characters(runs, &run.text, &mut pending, text_style, style);
+            }
+            if child.name != SvgElementName::Tspan {
+                let name = child.name.to_string();
+                self.ledger.push(
+                    LossKind::UnsupportedElement,
+                    name.clone(),
+                    format!("`{name}` inside text is not carried, nor is its content"),
+                );
+                continue;
+            }
+            if is_hidden(child) {
+                self.ledger.push(
+                    LossKind::UnrenderableElement,
+                    "tspan",
+                    "`display` is `none`, so the element draws nothing",
+                );
+                continue;
+            }
+            let child_style = self.style_of(child, style);
+            let child_text = self.text_style_of(child, text_style);
+            let own = self.position_of(child, &child_text);
+            let outer = pending;
+            let start = own.or(outer.unwrap_or_default());
+            let left = self.text_runs(child, &child_style, &child_text, Some(start), runs);
+            // A tspan that drew nothing leaves the outer position unused.
+            pending = left.and(outer);
+            self.attribute_losses(child);
+        }
+        for run in characters {
+            push_characters(runs, &run.text, &mut pending, text_style, style);
+        }
+        pending
+    }
+
+    /// Reads the `x`, `y`, `dx` and `dy` a text content element declares.
+    fn position_of(&mut self, node: &SvgNode, text_style: &TextStyle) -> Position {
+        let size = text_style.font_size;
+        Position {
+            x: self.text_length(node, Attribute::X, Reference::Width, size),
+            y: self.text_length(node, Attribute::Y, Reference::Height, size),
+            dx: self.text_length(node, Attribute::Dx, Reference::Width, size),
+            dy: self.text_length(node, Attribute::Dy, Reference::Height, size),
+        }
+    }
+
+    /// Reads one length of a text position: the first entry of the list,
+    /// which places the first character. Further entries place one character
+    /// each and are reported, since glyphs are not modeled. `em` resolves
+    /// against the font size; a length that does not resolve is reported and
+    /// ignored.
+    fn text_length(
+        &mut self,
+        node: &SvgNode,
+        attribute: Attribute,
+        reference: Reference,
+        font_size: f64,
+    ) -> Option<f64> {
+        let (length, count) = match node.attribute(attribute.clone()) {
+            Some(AttributeValue::Length(length)) => (*length, 1),
+            Some(AttributeValue::LengthList(lengths)) => (*lengths.first()?, lengths.len()),
+            _ => return None,
+        };
+        let subject = format!("{}@{attribute}", node.name);
+        if count > 1 {
+            self.ledger.push(
+                LossKind::UnsupportedStyleValue,
+                subject.clone(),
+                format!(
+                    "only the first of {count} values is used; per-character positions are not \
+                     modeled"
+                ),
+            );
+        }
+        let value = match length.unit {
+            Unit::Em => Some(length.value * font_size),
+            Unit::Percent => Some(self.viewport.reference(reference) * length.value / 100.0),
+            unit => unit.user_units().map(|scale| length.value * scale),
+        };
+        if value.is_none() {
+            self.ledger.push(
+                LossKind::UnresolvableUnit,
+                subject,
+                format!("`{attribute}` has no fixed size in user units, so it was ignored"),
+            );
+        }
+        value
+    }
+
+    /// Resolves an element's font properties on top of a parent's.
+    fn text_style_of(&mut self, node: &SvgNode, parent: &TextStyle) -> TextStyle {
+        let mut text_style = parent.clone();
+        let element = node.name.to_string();
+        for (attribute, value) in &node.attributes {
+            let Attribute::Other(name) = attribute else {
+                continue;
+            };
+            let text = match value {
+                AttributeValue::Text(text) => text.trim().to_string(),
+                _ => continue,
+            };
+            if text.is_empty() || text.eq_ignore_ascii_case("inherit") {
+                continue;
+            }
+            let mut accepted = true;
+            match name.as_str() {
+                "font-family" => text_style.font_family = Some(text.clone()),
+                "font-size" => match parse_font_size(&text, parent.font_size) {
+                    Some(size) => text_style.font_size = size,
+                    None => accepted = false,
+                },
+                "font-weight" => match parse_font_weight(&text, parent.font_weight) {
+                    Some(weight) => text_style.font_weight = weight,
+                    None => accepted = false,
+                },
+                "font-style" => match FontStyle::parse(&text) {
+                    Some(font_style) => text_style.font_style = font_style,
+                    None => accepted = false,
+                },
+                "text-anchor" => match TextAnchor::parse(&text) {
+                    Some(anchor) => text_style.text_anchor = anchor,
+                    None => accepted = false,
+                },
+                _ => {}
+            }
+            if !accepted {
+                self.ledger.push(
+                    LossKind::UnsupportedStyleValue,
+                    format!("{element}@{name}"),
+                    format!("`{text}` is not a value the model understands"),
+                );
+            }
+        }
+        text_style
     }
 
     /// Reads an element's geometry in its own coordinate system.
@@ -584,7 +876,12 @@ impl<'d> Converter<'d> {
             .transform
             .multiply(self.local_transform(node))
             .multiply(Transform::translate(x, y));
-        let inner = Frame { transform, style };
+        let text = self.text_style_of(node, &frame.text);
+        let inner = Frame {
+            transform,
+            style,
+            text,
+        };
         self.references.push(target_id.clone());
         let shapes = match target.name {
             SvgElementName::Svg | SvgElementName::Symbol => {
@@ -883,6 +1180,127 @@ fn parse_paint(text: &str) -> Option<Paint> {
         return Some(Paint::Uri(reference.to_string()));
     }
     parse_color(trimmed).map(Paint::Color)
+}
+
+/// Appends character data to the runs of a text, collapsing its white space.
+///
+/// A space that would follow a space, or open the text, is dropped. Data that
+/// is only a space joins the run before it, so it takes no position of its
+/// own; the first run that draws a character takes `pending`.
+fn push_characters(
+    runs: &mut Vec<TextRun>,
+    raw: &str,
+    pending: &mut Option<Position>,
+    text_style: &TextStyle,
+    style: &Style,
+) {
+    let mut content = collapse_whitespace(raw);
+    let after_space = match runs.last() {
+        Some(run) => run.content.ends_with(' '),
+        None => true,
+    };
+    if after_space {
+        if let Some(rest) = content.strip_prefix(' ') {
+            content = rest.to_string();
+        }
+    }
+    if content.is_empty() {
+        return;
+    }
+    // A lone space with no declared position joins the run before it; one a
+    // tspan positioned keeps that position as a run of its own.
+    let declared = pending.is_some_and(Position::is_declared);
+    if content == " " && !declared {
+        if let Some(last) = runs.last_mut() {
+            last.content.push(' ');
+        }
+        return;
+    }
+    let at = pending.take().unwrap_or_default();
+    runs.push(TextRun {
+        content,
+        x: at.x,
+        y: at.y,
+        dx: at.dx.unwrap_or(0.0),
+        dy: at.dy.unwrap_or(0.0),
+        text_style: text_style.clone(),
+        style: style.clone(),
+    });
+}
+
+/// Turns every sequence of XML white space into one space.
+fn collapse_whitespace(text: &str) -> String {
+    let mut collapsed = String::with_capacity(text.len());
+    let mut in_space = false;
+    for character in text.chars() {
+        if matches!(character, ' ' | '\t' | '\n' | '\r') {
+            if !in_space {
+                collapsed.push(' ');
+            }
+            in_space = true;
+        } else {
+            collapsed.push(character);
+            in_space = false;
+        }
+    }
+    collapsed
+}
+
+/// Parses a `font-size`: an absolute or relative keyword, or a length, where
+/// `em` and `%` are relative to the parent's size and `ex` is taken as half an
+/// `em`, the CSS fallback when no font metrics are available.
+fn parse_font_size(text: &str, parent: f64) -> Option<f64> {
+    let keyword = match text {
+        "xx-small" => Some(9.0),
+        "x-small" => Some(10.0),
+        "small" => Some(13.0),
+        "medium" => Some(16.0),
+        "large" => Some(18.0),
+        "x-large" => Some(24.0),
+        "xx-large" => Some(32.0),
+        "xxx-large" => Some(48.0),
+        "smaller" => Some(parent / 1.2),
+        "larger" => Some(parent * 1.2),
+        _ => None,
+    };
+    let size = match keyword {
+        Some(size) => size,
+        None => {
+            let length = parse_length(text)?;
+            match length.unit {
+                Unit::Em => length.value * parent,
+                Unit::Ex => length.value * parent / 2.0,
+                Unit::Percent => length.value * parent / 100.0,
+                unit => length.value * unit.user_units()?,
+            }
+        }
+    };
+    (size.is_finite() && size >= 0.0).then_some(size)
+}
+
+/// Parses a `font-weight`: `normal`, `bold`, a number from 1 to 1000, or
+/// `bolder` and `lighter` relative to the parent's weight, as CSS maps them.
+fn parse_font_weight(text: &str, parent: u16) -> Option<u16> {
+    match text {
+        "normal" => Some(400),
+        "bold" => Some(700),
+        "bolder" => Some(match parent {
+            0..=349 => 400,
+            350..=549 => 700,
+            550..=899 => 900,
+            _ => parent,
+        }),
+        "lighter" => Some(match parent {
+            0..=99 => parent,
+            100..=549 => 100,
+            550..=749 => 400,
+            _ => 700,
+        }),
+        _ => text
+            .parse::<u16>()
+            .ok()
+            .filter(|weight| (1..=1000).contains(weight)),
+    }
 }
 
 /// Parses an opacity: a number in `0..=1` or a percentage, clamped.

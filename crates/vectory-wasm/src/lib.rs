@@ -31,7 +31,8 @@ pub fn parse(svg: &str) -> Result<Document, JsError> {
 ///
 /// `drawing` uses VIM's serde representation. Each loss has `kind` (the
 /// human-readable Rust loss kind), `subject`, and `detail` strings.
-/// Non-group geometry is normalized to paths by the existing converter.
+/// Non-group geometry other than text is normalized to paths by the existing
+/// converter.
 ///
 /// # Errors
 /// Throws an error if conversion or JSON serialization fails.
