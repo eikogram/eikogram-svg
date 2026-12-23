@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Build the per-platform qualification record and merge the records.
 
-  merge-qualification.py record --target T --os OS --test-log F --test-status N
-        --receipts F --receipts-status N --node-status N --out qualification-T.json
-  merge-qualification.py merge --out qualification.json qualification-*.json
+  merge-qualification.py record --target T --os OS --ref R --commit SHA
+        --test-log F --test-status N --receipts F --receipts-status N
+        --memory-status N --perf-status N [--perf-enforced 0|1] --node-status N
+        --out qualification-T.json
+  merge-qualification.py merge [--expect T]... --out qualification.json qualification-*.json
 
 `record` counts the results from the `cargo test` log, so the numbers in the
 file are the ones the test run printed. `merge` fails when a record is
@@ -19,6 +21,7 @@ import sys
 RESULT = re.compile(
     r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored;", re.M
 )
+EXPECTED_TARGETS = ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64", "windows-x64"]
 REQUIRED = {
     "target": str,
     "os": str,
@@ -27,8 +30,13 @@ REQUIRED = {
     "failed": int,
     "ignored": int,
     "receipt_sha256": str,
+    "ref": str,
+    "commit": str,
     "tests_ok": bool,
     "receipts_ok": bool,
+    "memory_ok": bool,
+    "perf_ok": bool,
+    "perf_enforced": bool,
     "node_smoke_ok": bool,
     "ok": bool,
 }
@@ -72,11 +80,18 @@ def record(a):
         "failed": failed,
         "ignored": ignored,
         "receipt_sha256": digest,
+        "ref": a.ref,
+        "commit": a.commit,
         "tests_ok": a.test_status == 0 and failed == 0 and passed > 0,
         "receipts_ok": a.receipts_status == 0 and bool(digest),
+        "memory_ok": a.memory_status == 0,
+        "perf_ok": a.perf_status == 0,
+        "perf_enforced": a.perf_enforced == 1,
         "node_smoke_ok": a.node_status == 0,
     }
-    data["ok"] = data["tests_ok"] and data["receipts_ok"] and data["node_smoke_ok"]
+    data["ok"] = all(
+        data[k] for k in ("tests_ok", "receipts_ok", "memory_ok", "perf_ok", "node_smoke_ok")
+    )
     write(a.out, data)
 
 
@@ -96,16 +111,23 @@ def merge(a):
     names = [t["target"] for t in targets]
     if len(set(names)) != len(names):
         sys.exit("merge-qualification: duplicate target")
+    if len({(t["ref"], t["commit"]) for t in targets}) != 1:
+        sys.exit("merge-qualification: records come from different refs or commits")
+    expected = a.expect or EXPECTED_TARGETS
+    missing = sorted(set(expected) - set(names))
     write(
         a.out,
         {
+            "missing_targets": missing,
+            "ref": targets[0]["ref"],
+            "commit": targets[0]["commit"],
             "targets": targets,
             "totals": {
                 "passed": sum(t["passed"] for t in targets),
                 "failed": sum(t["failed"] for t in targets),
                 "targets": len(targets),
             },
-            "ok": all(t["ok"] for t in targets),
+            "ok": not missing and all(t["ok"] for t in targets),
         },
     )
 
@@ -114,13 +136,15 @@ def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("record")
-    for name in ("target", "os", "test-log", "receipts", "out"):
+    for name in ("target", "os", "test-log", "receipts", "ref", "commit", "out"):
         r.add_argument("--" + name, required=True)
-    for name in ("test-status", "receipts-status", "node-status"):
+    for name in ("test-status", "receipts-status", "memory-status", "perf-status", "node-status"):
         r.add_argument("--" + name, type=int, required=True)
+    r.add_argument("--perf-enforced", type=int, choices=(0, 1), default=0)
     r.set_defaults(fn=record)
     m = sub.add_parser("merge")
     m.add_argument("--out", required=True)
+    m.add_argument("--expect", action="append", help="expected target (default: all five)")
     m.add_argument("files", nargs="*")
     m.set_defaults(fn=merge)
     a = p.parse_args()

@@ -691,6 +691,7 @@ fn count_geometry_kinds(kinds: &mut Vec<&'static str>, geometry: &Geometry) {
         Geometry::Line { .. } => "line",
         Geometry::Polyline(_) => "polyline",
         Geometry::Polygon(_) => "polygon",
+        Geometry::Text(_) => "text",
         Geometry::Group(children) => {
             for child in children {
                 count_geometry_kinds(kinds, &child.geometry);
