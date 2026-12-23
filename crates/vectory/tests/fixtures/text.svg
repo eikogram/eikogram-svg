@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120" viewBox="0 0 200 120">
+  <title>Text</title>
+  <text x="10" y="20">plain text</text>
+  <text x="10" y="40" font-family="Helvetica, sans-serif" font-size="14" font-weight="bold" font-style="italic" text-anchor="middle" fill="#336699">
+    styled <tspan fill="red" font-weight="400">inner &amp; &lt;escaped&gt;</tspan> tail
+  </text>
+  <g fill="green" font-size="12">
+    <text x="5" y="60" dx="2" dy="3">grouped <tspan x="50" y="70" dy="-1">moved</tspan></text>
+  </g>
+  <text x="100" y="100" transform="rotate(30 100 100)">rotated</text>
+  <text transform="translate(5,5)" x="1" y="2">shifted</text>
+</svg>
