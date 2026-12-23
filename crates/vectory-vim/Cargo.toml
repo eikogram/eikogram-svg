@@ -17,7 +17,7 @@ rust-version.workspace = true
 serde = ["dep:serde", "vectory-svg/serde"]
 
 [dependencies]
-vectory-svg = { path = "../vectory-svg", version = "0.1.0" }
+vectory-svg = { path = "../vectory-svg", version = "1.0.0" }
 thiserror = "2.0"
 serde = { version = "1.0.230", features = ["derive"], optional = true }
 
