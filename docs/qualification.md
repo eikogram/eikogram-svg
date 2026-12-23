@@ -1,7 +1,8 @@
 # Qualification report
 
 Each release is qualified on five platforms. The `qualify` workflow
-(`.github/workflows/qualify.yml`) runs on every `v*` tag and by hand
+(`.github/workflows/qualify.yml`) is called once by the `release` workflow
+(`.github/workflows/release.yml`) on every `v*` tag, and can be run by hand
 (`workflow_dispatch`). On each platform it runs:
 
 1. `cargo test --workspace` (the pass, fail and ignored counts come from the
@@ -12,9 +13,11 @@ Each release is qualified on five platforms. The `qualify` workflow
 5. the Node package build and smoke test.
 
 Each platform writes `qualification-<target>.json`. The `merge` job combines
-them into `qualification.json`, uploads it as a workflow artifact, and on a tag
-attaches it to the GitHub release. The report is attached even when a platform
-failed, so a failure is visible.
+them into `qualification.json` and uploads it as a workflow artifact. On a tag,
+the `github-release` job of `release.yml` attaches `qualification*.json` to the
+GitHub release. It runs with `if: always()`, so the report is attached even when
+a platform failed (the crates and npm jobs are then skipped), and a failure is
+visible.
 
 The perf gate only judges a run when the runner label recorded in
 `benches/baseline.json` (`runner`) equals the label of the runner (`os`). At the

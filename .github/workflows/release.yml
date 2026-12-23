@@ -257,7 +257,11 @@ jobs:
 
   github-release:
     name: GitHub release
-    needs: [version, npm]
+    # Runs even when qualification failed on a platform (and so the crates and
+    # npm jobs were skipped), so the report that shows the failure is still
+    # attached to the release.
+    needs: [version, qualify, npm]
+    if: always() && needs.version.result == 'success' && needs.qualify.result != 'skipped'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -267,7 +271,9 @@ jobs:
           pattern: qualification*
           path: dist
           merge-multiple: true
+      # The tarball exists only when the npm package job ran.
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: npm-tarball
           path: dist
