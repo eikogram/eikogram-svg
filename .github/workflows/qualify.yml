@@ -36,6 +36,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/checkout@v6
         with:
           repository: eikogram/eikogram-svg-testsuite
@@ -64,15 +66,37 @@ jobs:
         id: memory
         continue-on-error: true
         run: cargo run --release -p vectory --example memory -- --check --out memory-measurement.json
-      # The perf gate fails only when benches/baseline.json was measured on this
-      # runner label; otherwise it prints the comparison and passes. The record
-      # keeps that as perf_enforced.
+      # The perf gate measures the reference commit named by benches/baseline.json
+      # on this runner, with this checkout's bench program and corpus (as
+      # perf.yml does), and holds the head to it, so it is enforced on every
+      # runner whatever machine wrote the committed figures. Without a reference
+      # it falls back to the committed figures, enforced only when their runner
+      # label matches.
       - name: Perf gate
         id: perf
         continue-on-error: true
         env:
           PERF_RUNNER: ${{ matrix.os }}
-        run: cargo bench -p vectory --bench pipeline -- --out perf-measurement.json
+          FIXTURES: ${{ github.workspace }}/crates/vectory-svg/tests/fixtures
+        run: |
+          set -euo pipefail
+          REFERENCE=$(sed -n 's/.*"reference": *"\([0-9a-f]*\)".*/\1/p' benches/baseline.json)
+          if [ -n "$REFERENCE" ]; then
+            echo "reference commit: $REFERENCE"
+            tree="$RUNNER_TEMP/reference"
+            git worktree add --detach "$tree" "$REFERENCE"
+            mkdir -p "$tree/crates/vectory/benches"
+            cp crates/vectory/benches/pipeline.rs crates/vectory/benches/gate.rs "$tree/crates/vectory/benches/"
+            if ! grep -q 'name = "pipeline"' "$tree/crates/vectory/Cargo.toml"; then
+              printf '\n[[bench]]\nname = "pipeline"\nharness = false\n' >> "$tree/crates/vectory/Cargo.toml"
+            fi
+            cp benches/baseline.json perf-reference.json
+            cargo bench --manifest-path "$tree/Cargo.toml" -p vectory --bench pipeline -- \
+              --save-baseline --baseline "$GITHUB_WORKSPACE/perf-reference.json" --corpus "$FIXTURES"
+            cargo bench -p vectory --bench pipeline -- --baseline perf-reference.json --out perf-measurement.json
+          else
+            cargo bench -p vectory --bench pipeline -- --out perf-measurement.json
+          fi
       - name: Build the Node package and run the smoke test
         id: node
         continue-on-error: true
@@ -95,12 +119,13 @@ jobs:
         run: |
           status() { if [ "$1" = success ]; then echo 0; else echo 1; fi; }
           touch test.log receipts-vectory.json
-          # The perf gate judges a run only when the committed baseline was
-          # measured on this runner label (the bench prints a warning and passes
-          # otherwise). Record which case this was.
+          # The perf gate judges a run when a reference commit was measured on
+          # this runner, or the committed baseline came from this runner label
+          # (the bench prints a warning and passes otherwise). Record which.
           baseline_runner=$(sed -n 's/.*"runner": *"\([^"]*\)".*/\1/p' benches/baseline.json | head -n 1)
+          reference=$(sed -n 's/.*"reference": *"\([0-9a-f]*\)".*/\1/p' benches/baseline.json)
           enforced=0
-          if [ "$baseline_runner" = "$RUNNER_OS_NAME" ]; then enforced=1; fi
+          if [ -n "$reference" ] || [ "$baseline_runner" = "$RUNNER_OS_NAME" ]; then enforced=1; fi
           python3 scripts/merge-qualification.py record \
             --target "$TARGET" --os "$RUNNER_OS_NAME" \
             --ref "$REF_NAME" --commit "$SHA" \
