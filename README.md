@@ -145,7 +145,7 @@ From npm, for the browser and Node:
 npm install vectory-wasm
 ```
 
-The Rust crates need Rust 1.82 or newer. `vectory-wasm` is published to npm
+The Rust crates need Rust 1.88 or newer. `vectory-wasm` is published to npm
 only, not to crates.io.
 
 ## Stability and semver
