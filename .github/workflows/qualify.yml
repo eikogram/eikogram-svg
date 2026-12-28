@@ -2,11 +2,10 @@ name: qualify
 
 # Runs the test suite, the receipts, the memory and perf gates and the Node
 # smoke test on every OS/arch and publishes one qualification-<target>.json per
-# target plus the merged qualification.json. On a release tag the merged file is
-# attached to the GitHub release. Run it by hand to try it on any branch.
+# target plus the merged qualification.json. It has no tag trigger: release.yml
+# calls it on a v* tag and its github-release job attaches the report to the
+# GitHub release. Run it by hand to try it on any branch.
 on:
-  push:
-    tags: ['v*']
   workflow_call:
   workflow_dispatch:
 
@@ -165,28 +164,3 @@ jobs:
         with:
           name: qualification
           path: qualification.json
-
-  # Only on a release tag: attach the merged file to the GitHub release,
-  # creating the release if the tag has none yet. The file is attached even
-  # when a platform failed, so the report shows the failure.
-  release:
-    name: Attach qualification.json to the release
-    needs: merge
-    if: github.ref_type == 'tag' && always() && needs.merge.result == 'success'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: qualification
-      - name: Upload to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          REPO: ${{ github.repository }}
-        run: |
-          if ! gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
-            gh release create "$TAG" --repo "$REPO" --title "$TAG" --notes "Qualification report for $TAG."
-          fi
-          gh release upload "$TAG" qualification.json --repo "$REPO" --clobber
